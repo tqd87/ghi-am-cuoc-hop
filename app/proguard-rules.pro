@@ -1,0 +1,3 @@
+-keep class com.tqd.tinyasrmeeting.stt.TinyAsrNative { *; }
+-keep class com.tqd.tinyasrmeeting.data.stt.** { *; }
+-keepattributes Signature, *Annotation*

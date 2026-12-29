@@ -1,0 +1,24 @@
+[package]
+name = "tinyasr-android"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "tinyasr_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tinyasr = { path = "../../third_party/tinyasr" }
+jni = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"

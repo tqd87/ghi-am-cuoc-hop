@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Swiss Warm Paper base -->
+    <path
+        android:fillColor="#FAF9F6"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Subtle architectural grid frame -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#111111"
+        android:strokeWidth="2.5"
+        android:pathData="M24,24h60v60h-60z" />
+    <!-- Swiss Red recording disc -->
+    <path
+        android:fillColor="#E30613"
+        android:pathData="M54,36a14,14 0 1,0 0,28a14,14 0 1,0 0,-28z" />
+    <!-- Minimalist editorial transcript lines -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M34,71h28v3h-28z" />
+    <path
+        android:fillColor="#575550"
+        android:pathData="M34,76h40v2h-40z" />
+</vector>

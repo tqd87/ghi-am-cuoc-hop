@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sổ Họp</string>
+    <string name="notif_channel_recording">Ghi âm cuộc họp</string>
+    <string name="notif_channel_transcribe">Gỡ băng ngoại tuyến</string>
+</resources>
