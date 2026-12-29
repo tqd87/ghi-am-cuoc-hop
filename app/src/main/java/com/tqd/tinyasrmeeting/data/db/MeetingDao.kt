@@ -26,6 +26,9 @@ interface MeetingDao {
     @Query("UPDATE meetings SET status = :status, progress = :progress, errorMessage = :error WHERE id = :id")
     suspend fun updateMeetingStatus(id: String, status: MeetingStatus, progress: Float, error: String? = null)
 
+    @Query("UPDATE meetings SET progress = :progress WHERE id = :id AND status = 'TRANSCRIBING'")
+    suspend fun updateTranscribingProgress(id: String, progress: Float)
+
     @Query("UPDATE meetings SET title = :title, participants = :participants, terms = :terms WHERE id = :id")
     suspend fun updateMeetingContext(id: String, title: String, participants: String, terms: String)
 

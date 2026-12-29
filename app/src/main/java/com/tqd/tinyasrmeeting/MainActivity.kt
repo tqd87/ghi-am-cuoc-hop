@@ -117,11 +117,14 @@ class MainActivity : ComponentActivity() {
                 pendingExportContent = null
                 if (uri != null && data != null) {
                     scope.launch(Dispatchers.IO) {
-                        runCatching {
-                            contentResolver.openOutputStream(uri)?.use { it.write(data.second.toByteArray(Charsets.UTF_8)) }
-                        }
+                        val ok = runCatching {
+                            val stream = contentResolver.openOutputStream(uri)
+                                ?: throw java.io.IOException("Không mở được luồng ghi tệp")
+                            stream.use { it.write(data.second.toByteArray(Charsets.UTF_8)) }
+                        }.isSuccess
                         withContext(Dispatchers.Main) {
-                            Toast.makeText(this@MainActivity, "Đã xuất tệp .md", Toast.LENGTH_SHORT).show()
+                            val msg = if (ok) "Đã xuất tệp .md" else "Không thể ghi tệp .md. Vui lòng thử lại."
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -134,13 +137,16 @@ class MainActivity : ComponentActivity() {
                 pendingExportContent = null
                 if (uri != null && data != null) {
                     scope.launch(Dispatchers.IO) {
-                        runCatching {
-                            contentResolver.openOutputStream(uri)?.use { out ->
+                        val ok = runCatching {
+                            val stream = contentResolver.openOutputStream(uri)
+                                ?: throw java.io.IOException("Không mở được luồng ghi tệp")
+                            stream.use { out ->
                                 DocxExporter.exportToStream(data.first, data.second, out)
                             }
-                        }
+                        }.isSuccess
                         withContext(Dispatchers.Main) {
-                            Toast.makeText(this@MainActivity, "Đã xuất tệp .docx", Toast.LENGTH_SHORT).show()
+                            val msg = if (ok) "Đã xuất tệp .docx" else "Không thể ghi tệp .docx. Vui lòng thử lại."
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -250,6 +256,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                         val result = app.documentRewriter.rewrite(input, app.settingsStore.load())
                                         val docId = "${meeting.id}_${template.name}"
+                                        val existing = dao.getDocument(meeting.id, template)
                                         val now = System.currentTimeMillis()
                                         val doc = when (result) {
                                             is RewriteResult.Success -> MeetingDocumentEntity(
@@ -261,24 +268,56 @@ class MainActivity : ComponentActivity() {
                                                 modelUsed = result.modelUsed,
                                                 updatedAtMs = now
                                             )
-                                            is RewriteResult.OfflineFailure -> MeetingDocumentEntity(
-                                                id = docId,
-                                                meetingId = meeting.id,
-                                                template = template,
-                                                status = DocumentStatus.PENDING_NETWORK,
-                                                errorMessage = result.message,
-                                                updatedAtMs = now
-                                            )
-                                            is RewriteResult.ApiFailure -> MeetingDocumentEntity(
-                                                id = docId,
-                                                meetingId = meeting.id,
-                                                template = template,
-                                                status = DocumentStatus.ERROR,
-                                                errorMessage = result.message,
-                                                updatedAtMs = now
-                                            )
+                                            is RewriteResult.OfflineFailure -> {
+                                                if (existing != null && existing.status == DocumentStatus.READY) {
+                                                    withContext(Dispatchers.Main) {
+                                                        Toast.makeText(
+                                                            this@MainActivity,
+                                                            "Mất mạng — đang giữ nguyên bản văn bản trước đó.",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                    }
+                                                    null
+                                                } else {
+                                                    MeetingDocumentEntity(
+                                                        id = docId,
+                                                        meetingId = meeting.id,
+                                                        template = template,
+                                                        contentMarkdown = existing?.contentMarkdown.orEmpty(),
+                                                        modelUsed = existing?.modelUsed.orEmpty(),
+                                                        status = DocumentStatus.PENDING_NETWORK,
+                                                        errorMessage = result.message,
+                                                        updatedAtMs = now
+                                                    )
+                                                }
+                                            }
+                                            is RewriteResult.ApiFailure -> {
+                                                if (existing != null && existing.status == DocumentStatus.READY) {
+                                                    withContext(Dispatchers.Main) {
+                                                        Toast.makeText(
+                                                            this@MainActivity,
+                                                            "${result.message} — đang giữ nguyên bản trước đó.",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                    }
+                                                    null
+                                                } else {
+                                                    MeetingDocumentEntity(
+                                                        id = docId,
+                                                        meetingId = meeting.id,
+                                                        template = template,
+                                                        contentMarkdown = existing?.contentMarkdown.orEmpty(),
+                                                        modelUsed = existing?.modelUsed.orEmpty(),
+                                                        status = DocumentStatus.ERROR,
+                                                        errorMessage = result.message,
+                                                        updatedAtMs = now
+                                                    )
+                                                }
+                                            }
                                         }
-                                        dao.upsertDocument(doc)
+                                        if (doc != null) {
+                                            dao.upsertDocument(doc)
+                                        }
                                         isRewriting = false
                                     }
                                 },

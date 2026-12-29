@@ -17,6 +17,12 @@ import com.tqd.tinyasrmeeting.R
 import com.tqd.tinyasrmeeting.SoHopApp
 import com.tqd.tinyasrmeeting.data.db.MeetingDatabase
 import com.tqd.tinyasrmeeting.data.db.MeetingStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -49,9 +55,16 @@ class TranscribeWorker(
         }
 
         ensureChannel()
-        setForeground(createForegroundInfo(meeting.title, 0))
+        try {
+            setForeground(createForegroundInfo(meeting.title, 0))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // WorkManager on Android 12+ may disallow foreground promotion from background; continue safely.
+        }
         dao.updateMeetingStatus(meetingId, MeetingStatus.TRANSCRIBING, 0.02f, null)
 
+        val progressScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         return try {
             var lastDbProgress = 0f
             val res = app.tinyAsrEngine.transcribeAudioFile(
@@ -62,11 +75,13 @@ class TranscribeWorker(
                 beam = 4,
                 onProgress = { p ->
                     val pct = (p * 100).toInt().coerceIn(0, 99)
-                    setForegroundAsync(createForegroundInfo(meeting.title, pct))
+                    runCatching { setForegroundAsync(createForegroundInfo(meeting.title, pct)) }
                     if (p - lastDbProgress >= 0.05f) {
                         lastDbProgress = p
-                        kotlinx.coroutines.runBlocking {
-                            dao.updateMeetingStatus(meetingId, MeetingStatus.TRANSCRIBING, p, null)
+                        progressScope.launch {
+                            runCatching {
+                                dao.updateTranscribingProgress(meetingId, p)
+                            }
                         }
                     }
                 }
@@ -82,6 +97,8 @@ class TranscribeWorker(
                 runCatching { audioFile.delete() }
             }
             Result.success()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             dao.updateMeetingStatus(
                 meetingId,
@@ -90,6 +107,8 @@ class TranscribeWorker(
                 "Lỗi gỡ băng: ${t.message ?: t.javaClass.simpleName}"
             )
             Result.failure()
+        } finally {
+            progressScope.cancel()
         }
     }
 

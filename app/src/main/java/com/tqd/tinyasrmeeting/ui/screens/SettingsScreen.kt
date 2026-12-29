@@ -310,7 +310,8 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     text = mode.label,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 2,
                                     color = if (selected) palette.onInk else palette.ink
                                 )
                             }

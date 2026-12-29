@@ -27,22 +27,27 @@ import com.tqd.tinyasrmeeting.worker.TranscribeWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.sqrt
 
 data class RecordingState(
     val isRecording: Boolean = false,
+    val isFinalizing: Boolean = false,
     val meetingId: String? = null,
     val title: String = "",
     val elapsedMs: Long = 0L,
@@ -53,15 +58,14 @@ data class RecordingState(
 /**
  * Battery-light foreground recording service writing 16 kHz mono PCM16 directly to disk
  * inside a `microphone` ForegroundService with a `PARTIAL_WAKE_LOCK`.
- * Finalizes to `.wav` on stop and recovers cleanly on crash/kill via `PcmWavWriter`.
+ * Finalizes to `.wav` on stop (deleting `.pcm` only AFTER Room commits) and recovers cleanly on crash/kill.
  */
 class RecordingForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sessionActive = AtomicBoolean(false)
+    private val stopRequested = AtomicBoolean(false)
     private var captureJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var activeMeetingId: String? = null
-    private var activePcmFile: File? = null
-    private var activeWavFile: File? = null
     private var startRealtimeMs: Long = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -74,7 +78,11 @@ class RecordingForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                if (_state.value.isRecording) return START_STICKY
+                if (!sessionActive.compareAndSet(false, true)) {
+                    // Reject overlapping start while recording or finalizing previous meeting.
+                    return START_NOT_STICKY
+                }
+                stopRequested.set(false)
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().trim()
                 val participants = intent.getStringExtra(EXTRA_PARTICIPANTS).orEmpty().trim()
                 val terms = intent.getStringExtra(EXTRA_TERMS).orEmpty().trim()
@@ -96,13 +104,11 @@ class RecordingForegroundService : Service() {
         val pcmFile = File(meetingsDir, "$meetingId.pcm")
         val wavFile = File(meetingsDir, "$meetingId.wav")
 
-        activeMeetingId = meetingId
-        activePcmFile = pcmFile
-        activeWavFile = wavFile
         startRealtimeMs = SystemClock.elapsedRealtime()
 
         val notif = buildNotification(title, 0L)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // FOREGROUND_SERVICE_TYPE_MICROPHONE requires API 30 (Build.VERSION_CODES.R).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } else {
             startForeground(NOTIF_ID, notif)
@@ -111,6 +117,7 @@ class RecordingForegroundService : Service() {
         acquireWakeLock()
         _state.value = RecordingState(
             isRecording = true,
+            isFinalizing = false,
             meetingId = meetingId,
             title = title,
             elapsedMs = 0L,
@@ -143,9 +150,7 @@ class RecordingForegroundService : Service() {
             if (recorder == null) {
                 dao.updateMeetingStatus(meetingId, MeetingStatus.FAILED, 0f, "Không thể mở micro trên thiết bị.")
                 _state.value = RecordingState(error = "Không thể mở micro trên thiết bị.")
-                releaseWakeLock()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                finishServiceLifecycle()
                 return@launch
             }
 
@@ -153,13 +158,16 @@ class RecordingForegroundService : Service() {
             var bytesWritten = 0L
             var lastFlushMs = 0L
             var lastNotifMs = 0L
+            var consecutiveReadErrors = 0
+            var captureError: String? = null
 
             try {
                 BufferedOutputStream(FileOutputStream(pcmFile), 32 * 1024).use { out ->
                     recorder.startRecording()
-                    while (isActive && _state.value.isRecording) {
+                    while (isActive && !stopRequested.get()) {
                         val n = recorder.read(readBuf, 0, readBuf.size)
                         if (n > 0) {
+                            consecutiveReadErrors = 0
                             val aligned = (n / 2) * 2
                             if (aligned > 0) {
                                 out.write(readBuf, 0, aligned)
@@ -179,21 +187,37 @@ class RecordingForegroundService : Service() {
                                     lastNotifMs = elapsed
                                 }
                             }
+                        } else if (n < 0) {
+                            consecutiveReadErrors++
+                            if (consecutiveReadErrors >= 10) {
+                                captureError = "Micro ngừng phản hồi (mã lỗi $n)."
+                                break
+                            }
+                            delay(50L)
                         }
                     }
                     out.flush()
                 }
             } catch (t: Throwable) {
-                _state.value = _state.value.copy(error = "Lỗi ghi âm: ${t.message}")
+                captureError = "Lỗi ghi âm: ${t.message}"
             } finally {
                 runCatching { recorder.stop() }
                 runCatching { recorder.release() }
-                finalizeFileAndEnqueue(meetingId, pcmFile, wavFile, bytesWritten)
-                releaseWakeLock()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                withContext(NonCancellable) {
+                    _state.value = _state.value.copy(isRecording = false, isFinalizing = true, error = captureError)
+                    finalizeFileAndEnqueue(meetingId, pcmFile, wavFile, bytesWritten, captureError)
+                    finishServiceLifecycle()
+                }
             }
         }
+    }
+
+    private fun finishServiceLifecycle() {
+        releaseWakeLock()
+        sessionActive.set(false)
+        stopRequested.set(false)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     @SuppressLint("MissingPermission")
@@ -218,28 +242,36 @@ class RecordingForegroundService : Service() {
     }
 
     private fun stopAndFinalize() {
-        if (!_state.value.isRecording) {
+        stopRequested.set(true)
+        if (!sessionActive.get()) {
             stopSelf()
             return
         }
-        _state.value = _state.value.copy(isRecording = false)
+        _state.value = _state.value.copy(isRecording = false, isFinalizing = true)
     }
 
     private suspend fun finalizeFileAndEnqueue(
         meetingId: String,
         pcmFile: File,
         wavFile: File,
-        bytesWritten: Long
+        bytesWritten: Long,
+        captureError: String?
     ) {
         val dao = MeetingDatabase.getInstance(applicationContext).meetingDao()
         if (!pcmFile.exists() || pcmFile.length() < PcmWavWriter.BYTES_PER_SECOND / 2) {
             pcmFile.delete()
-            dao.updateMeetingStatus(meetingId, MeetingStatus.FAILED, 0f, "Bản ghi âm quá ngắn (dưới 0,5 giây).")
-            _state.value = RecordingState(error = "Bản ghi âm quá ngắn.")
+            dao.updateMeetingStatus(
+                meetingId,
+                MeetingStatus.FAILED,
+                0f,
+                captureError ?: "Bản ghi âm quá ngắn (dưới 0,5 giây)."
+            )
+            _state.value = RecordingState(error = captureError ?: "Bản ghi âm quá ngắn.")
             return
         }
+        // Keep `.pcm` until Room commits the `.wav` path + TRANSCRIBING state (crash-safe ordering).
         val durationMs = runCatching {
-            PcmWavWriter.finalizePcmToWav(pcmFile, wavFile, deleteSourcePcm = true)
+            PcmWavWriter.finalizePcmToWav(pcmFile, wavFile, deleteSourcePcm = false)
         }.getOrElse {
             dao.updateMeetingStatus(meetingId, MeetingStatus.FAILED, 0f, "Lỗi đóng gói tệp âm thanh: ${it.message}")
             _state.value = RecordingState(error = "Lỗi lưu tệp âm thanh.")
@@ -254,12 +286,14 @@ class RecordingForegroundService : Service() {
                     durationMs = maxOf(durationMs, PcmWavWriter.durationMsForPcmBytes(bytesWritten)),
                     status = MeetingStatus.TRANSCRIBING,
                     progress = 0.01f,
-                    errorMessage = null
+                    errorMessage = captureError
                 )
             )
         }
         TranscribeWorker.enqueue(applicationContext, meetingId)
-        _state.value = RecordingState()
+        // Safe to remove raw `.pcm` only after `.wav` is written, Room updated, and worker enqueued.
+        runCatching { pcmFile.delete() }
+        _state.value = RecordingState(error = captureError)
     }
 
     private fun acquireWakeLock() {
@@ -319,8 +353,12 @@ class RecordingForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        stopRequested.set(true)
         _state.value = _state.value.copy(isRecording = false)
         releaseWakeLock()
+        if (captureJob?.isActive != true) {
+            sessionActive.set(false)
+        }
         scope.cancel()
         super.onDestroy()
     }

@@ -348,9 +348,10 @@ private fun TranscriptTabContent(
                         )
                         Row(
                             modifier = Modifier
+                                .heightIn(min = DesignTokens.MinTouchTarget)
                                 .clip(RoundedCornerShape(DesignTokens.RadiusChip))
                                 .clickable(onClick = onCopyRaw)
-                                .padding(horizontal = DesignTokens.Grid1, vertical = DesignTokens.GridHalf),
+                                .padding(horizontal = DesignTokens.Grid2),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {

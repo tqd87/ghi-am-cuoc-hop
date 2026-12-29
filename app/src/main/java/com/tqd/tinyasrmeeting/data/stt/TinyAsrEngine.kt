@@ -4,13 +4,16 @@ import android.content.Context
 import com.tqd.tinyasrmeeting.data.audio.AudioPcmDecoder
 import com.tqd.tinyasrmeeting.data.db.TranscriptSegment
 import com.tqd.tinyasrmeeting.stt.TinyAsrNative
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.concurrent.Executors
 
 @Serializable
 data class NativeWord(
@@ -34,6 +37,10 @@ class TinyAsrEngine(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private val modelStore = ModelStore(context)
+    // Dedicated single thread so `sched_setaffinity` never pins a shared Dispatchers.Default thread.
+    private val sttDispatcher = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "tinyasr-worker").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
 
     @Volatile
     private var modelsHandle: Long = 0L
@@ -60,9 +67,11 @@ class TinyAsrEngine(private val context: Context) {
         terms: String,
         beam: Int = 4,
         onProgress: (Float) -> Unit = {}
-    ): TranscriptionResult = withContext(Dispatchers.Default) {
+    ): TranscriptionResult = withContext(sttDispatcher) {
         mutex.withLock {
-            // Pin calling worker thread to Android big cores for faster decoding.
+            val corCtx = currentCoroutineContext()
+            corCtx.ensureActive()
+            // Pin our dedicated STT thread to Android big cores for faster decoding.
             TinyAsrNative.nativePinBigCores()
             val mHandle = ensureLoaded()
             val fHandle = TinyAsrNative.nativeFileNew(
@@ -89,6 +98,7 @@ class TinyAsrEngine(private val context: Context) {
 
             fun drainReady() {
                 while (true) {
+                    corCtx.ensureActive()
                     val pieceJson = TinyAsrNative.nativeFileNextJson(fHandle) ?: break
                     val words = runCatching {
                         json.decodeFromString<List<NativeWord>>(pieceJson)
@@ -101,12 +111,14 @@ class TinyAsrEngine(private val context: Context) {
 
             try {
                 val durationMs = AudioPcmDecoder.decodeTo16kMono(audioFile) { chunk, hint ->
+                    corCtx.ensureActive()
                     TinyAsrNative.nativeFilePush(fHandle, chunk, chunk.size)
                     drainReady()
                     val nativeProgress = TinyAsrNative.nativeFileProgress(fHandle)
                     report(maxOf(nativeProgress * 0.95f, hint * 0.4f))
                 }
 
+                corCtx.ensureActive()
                 TinyAsrNative.nativeFileFinish(fHandle)
                 drainReady()
                 onProgress(1f)
@@ -127,11 +139,13 @@ class TinyAsrEngine(private val context: Context) {
         }
     }
 
-    fun release() {
-        val h = modelsHandle
-        if (h != 0L) {
-            modelsHandle = 0L
-            TinyAsrNative.nativeFreeModels(h)
+    suspend fun release() = withContext(sttDispatcher) {
+        mutex.withLock {
+            val h = modelsHandle
+            if (h != 0L) {
+                modelsHandle = 0L
+                TinyAsrNative.nativeFreeModels(h)
+            }
         }
     }
 

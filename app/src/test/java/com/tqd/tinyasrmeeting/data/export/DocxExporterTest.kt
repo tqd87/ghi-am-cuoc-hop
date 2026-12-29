@@ -19,6 +19,7 @@ class DocxExporterTest {
         - Đánh giá lại KPI doanh số cho từng khu vực.
 
         ## 2. Đầu việc cần làm
+        1. Chốt danh sách API cần kiểm thử.
         - [ ] **Minh:** Kiểm thử toàn bộ endpoint CRM & báo cáo.
         - [x] **Lan:** Gửi bảng tổng hợp KPI quý 1.
 
@@ -63,6 +64,8 @@ class DocxExporterTest {
         assertTrue(docXml.contains("☐"))
         assertTrue(docXml.contains("☑"))
         assertTrue(docXml.contains("ă, â, đ, ê, ô, ơ, ư"))
+        assertTrue("Ordered list should keep marker", docXml.contains("1.  "))
+        assertTrue("Ordered list must not gain bullet prefix", !docXml.contains("•  </w:t></w:r><w:r><w:t xml:space=\"preserve\">1."))
         assertTrue("XML entities must be escaped", docXml.contains("&lt; 1%"))
         assertTrue("Ampersand must be escaped", docXml.contains("&amp;"))
 

@@ -283,12 +283,10 @@ fun HomeMeetingsScreen(
             recordingState = recordingState,
             onStartRecording = {
                 onStartRecording(draftTitle, draftParticipants, draftTerms)
-                draftTitle = ""
             },
             onStopRecording = onStopRecording,
             onImportAudio = {
                 onImportAudio(draftTitle, draftParticipants, draftTerms)
-                draftTitle = ""
             },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
@@ -637,6 +635,32 @@ private fun BottomCaptureBar(
                             color = palette.onAccent
                         )
                     }
+                }
+            }
+        } else if (recordingState.isFinalizing) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid2),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .background(palette.warningText, RoundedCornerShape(2.dp))
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Đang đóng gói bản ghi âm...",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.ink
+                    )
+                    Text(
+                        text = "Vui lòng đợi giây lát trước khi bắt đầu phiên mới",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.inkSecondary
+                    )
                 }
             }
         } else {

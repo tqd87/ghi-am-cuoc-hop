@@ -3,6 +3,7 @@ package com.tqd.tinyasrmeeting.data.export
 sealed interface MdBlock {
     data class Heading(val level: Int, val spans: List<MdSpan>) : MdBlock
     data class BulletItem(val spans: List<MdSpan>) : MdBlock
+    data class OrderedItem(val marker: String, val spans: List<MdSpan>) : MdBlock
     data class TaskItem(val checked: Boolean, val spans: List<MdSpan>) : MdBlock
     data class Paragraph(val spans: List<MdSpan>) : MdBlock
     data object Rule : MdBlock
@@ -17,7 +18,7 @@ object MarkdownAst {
     private val headingRegex = Regex("^(#{1,3})\\s+(.*)$")
     private val taskRegex = Regex("^[-*]\\s+\\[([ xX])]\\s+(.*)$")
     private val bulletRegex = Regex("^[-*•]\\s+(.*)$")
-    private val numberedRegex = Regex("^\\d+\\.\\s+(.*)$")
+    private val numberedRegex = Regex("^(\\d+\\.)\\s+(.*)$")
     private val ruleRegex = Regex("^(-{3,}|\\*{3,})$")
 
     fun parse(markdown: String): List<MdBlock> {
@@ -78,7 +79,12 @@ object MarkdownAst {
             val numbered = numberedRegex.matchEntire(trimmed)
             if (numbered != null) {
                 flushParagraph()
-                blocks.add(MdBlock.BulletItem(parseInline(trimmed)))
+                blocks.add(
+                    MdBlock.OrderedItem(
+                        marker = numbered.groupValues[1],
+                        spans = parseInline(numbered.groupValues[2].trim())
+                    )
+                )
                 continue
             }
             paraBuf.add(trimmed)

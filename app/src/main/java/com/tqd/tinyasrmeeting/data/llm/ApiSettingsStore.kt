@@ -62,7 +62,7 @@ class ApiSettingsStore(context: Context) {
     fun save(updated: ApiSettings) {
         val cleanUrl = updated.baseUrl.trim().trimEnd('/')
         val cleanModel = updated.model.trim()
-        val encKey = encryptSecret(updated.apiKey.trim())
+        val encKey = runCatching { encryptSecret(updated.apiKey.trim()) }.getOrDefault("")
         prefs.edit()
             .putString(KEY_BASE_URL, cleanUrl)
             .putString(KEY_MODEL, cleanModel)

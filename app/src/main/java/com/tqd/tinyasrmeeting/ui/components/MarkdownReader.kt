@@ -84,6 +84,27 @@ fun MarkdownReader(
                         )
                     }
                 }
+                is MdBlock.OrderedItem -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            text = block.marker,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.ink,
+                            modifier = Modifier.padding(end = DesignTokens.Grid1)
+                        )
+                        Text(
+                            text = buildSpanText(block.spans),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.ink,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
                 is MdBlock.TaskItem -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

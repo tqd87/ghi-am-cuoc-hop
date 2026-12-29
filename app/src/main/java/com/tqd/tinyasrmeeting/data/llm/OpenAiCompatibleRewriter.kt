@@ -6,6 +6,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,6 +16,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 @Serializable
 private data class ChatMessage(
@@ -72,7 +75,13 @@ class OpenAiCompatibleRewriter(
         if (baseUrl.isEmpty() || model.isEmpty()) {
             return@withContext RewriteResult.ApiFailure("Chưa cấu hình Base URL hoặc tên model trong Cài đặt.")
         }
-        if (settings.apiKey.isBlank() && isLikelyPublicHost(baseUrl)) {
+        val targetUrl = buildChatCompletionsUrl(baseUrl).toHttpUrlOrNull()
+            ?: return@withContext RewriteResult.ApiFailure("Base URL không hợp lệ.")
+        val isPublic = isPublicHost(targetUrl)
+        if (!targetUrl.isHttps && isPublic) {
+            return@withContext RewriteResult.ApiFailure("Vì lý do bảo mật, máy chủ API công cộng bắt buộc dùng HTTPS.")
+        }
+        if (settings.apiKey.isBlank() && isPublic) {
             return@withContext RewriteResult.ApiFailure("Chưa nhập API Key trong mục Cài đặt.")
         }
 
@@ -86,7 +95,7 @@ class OpenAiCompatibleRewriter(
         )
 
         val requestBuilder = Request.Builder()
-            .url(buildChatCompletionsUrl(baseUrl))
+            .url(targetUrl)
             .header("Content-Type", "application/json")
             .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
         if (settings.apiKey.isNotBlank()) {
@@ -118,6 +127,8 @@ class OpenAiCompatibleRewriter(
                     modelUsed = parsed.model?.takeIf { it.isNotBlank() } ?: model
                 )
             }
+        } catch (e: SSLException) {
+            RewriteResult.ApiFailure("Lỗi bảo mật SSL/TLS: ${e.message ?: "chứng chỉ không hợp lệ"}.")
         } catch (e: UnknownHostException) {
             RewriteResult.OfflineFailure("Không có kết nối mạng hoặc không tìm thấy máy chủ API.")
         } catch (e: SocketTimeoutException) {
@@ -133,13 +144,18 @@ class OpenAiCompatibleRewriter(
         if (baseUrl.isEmpty() || model.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("Vui lòng nhập đầy đủ Base URL và tên model."))
         }
+        val targetUrl = buildChatCompletionsUrl(baseUrl).toHttpUrlOrNull()
+            ?: return@withContext Result.failure(IllegalArgumentException("Base URL không hợp lệ."))
+        if (!targetUrl.isHttps && isPublicHost(targetUrl)) {
+            return@withContext Result.failure(IllegalArgumentException("Máy chủ API công cộng bắt buộc dùng HTTPS."))
+        }
         val payload = ChatCompletionRequest(
             model = model,
             messages = listOf(ChatMessage("user", "Trả lời ngắn gọn một từ: OK")),
             temperature = 0.0
         )
         val reqBuilder = Request.Builder()
-            .url(buildChatCompletionsUrl(baseUrl))
+            .url(targetUrl)
             .header("Content-Type", "application/json")
             .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
         if (settings.apiKey.isNotBlank()) {
@@ -168,13 +184,21 @@ class OpenAiCompatibleRewriter(
             return if (clean.endsWith("/chat/completions")) clean else "$clean/chat/completions"
         }
 
-        private fun isLikelyPublicHost(url: String): Boolean {
-            val lower = url.lowercase()
-            return !lower.contains("127.0.0.1") &&
-                !lower.contains("localhost") &&
-                !lower.contains("10.0.2.2") &&
-                !lower.contains(".ts.net") &&
-                !lower.contains("192.168.")
+        internal fun isPublicHost(url: HttpUrl): Boolean {
+            val host = url.host.lowercase()
+            if (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "10.0.2.2") {
+                return false
+            }
+            if (host.endsWith(".ts.net")) return false
+            val parts = host.split('.')
+            if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
+                val a = parts[0].toInt()
+                val b = parts[1].toInt()
+                if (a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31) || a == 127) {
+                    return false
+                }
+            }
+            return true
         }
     }
 }

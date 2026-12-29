@@ -37,11 +37,20 @@ class SoHopApp : Application() {
             val orphans = dao.getRecordingMeetings()
             for (m in orphans) {
                 val src = File(m.audioPath)
-                if (!src.extension.equals("pcm", ignoreCase = true)) continue
                 val wav = File(src.parentFile, "${m.id}.wav")
-                val durationMs = runCatching {
-                    PcmWavWriter.recoverOrphanPcmIfNeeded(src, wav)
-                }.getOrNull()
+                val existingWavInfo = PcmWavWriter.parseWavInfo(wav)
+                val durationMs = when {
+                    existingWavInfo != null && existingWavInfo.dataSize >= PcmWavWriter.BYTES_PER_SECOND / 2 -> {
+                        // Already finalized to WAV before process died; adopt WAV and clean leftover PCM.
+                        runCatching { if (src.exists() && src.absolutePath != wav.absolutePath) src.delete() }
+                        val byteRate = existingWavInfo.sampleRate.toLong() * existingWavInfo.channels * (existingWavInfo.bitsPerSample / 8)
+                        if (byteRate > 0) (existingWavInfo.dataSize * 1000L) / byteRate else 0L
+                    }
+                    src.extension.equals("pcm", ignoreCase = true) -> {
+                        runCatching { PcmWavWriter.recoverOrphanPcmIfNeeded(src, wav) }.getOrNull()
+                    }
+                    else -> null
+                }
                 if (durationMs != null && durationMs > 0L) {
                     dao.upsertMeeting(
                         m.copy(

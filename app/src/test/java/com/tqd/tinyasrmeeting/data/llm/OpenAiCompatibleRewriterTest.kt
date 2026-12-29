@@ -146,4 +146,27 @@ class OpenAiCompatibleRewriterTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun rejectsMalformedUrlAndPublicHttpCleartextAndSubstringBypass() = runTest {
+        val rewriter = OpenAiCompatibleRewriter()
+
+        val malformed = rewriter.rewrite(
+            sampleInput(RewriteTemplate.QUICK_REPORT),
+            ApiSettings(baseUrl = "not a url", model = "gpt-4o-mini", apiKey = "k")
+        )
+        assertTrue("Expected ApiFailure for malformed URL, got $malformed", malformed is RewriteResult.ApiFailure)
+
+        val publicHttp = rewriter.rewrite(
+            sampleInput(RewriteTemplate.QUICK_REPORT),
+            ApiSettings(baseUrl = "http://api.openai.com/v1", model = "gpt-4o-mini", apiKey = "k")
+        )
+        assertTrue("Expected ApiFailure for public HTTP, got $publicHttp", publicHttp is RewriteResult.ApiFailure)
+
+        val bypassAttempt = rewriter.rewrite(
+            sampleInput(RewriteTemplate.QUICK_REPORT),
+            ApiSettings(baseUrl = "http://127.0.0.1.evil.com/v1?q=localhost", model = "gpt-4o-mini", apiKey = "k")
+        )
+        assertTrue("Expected ApiFailure for substring bypass, got $bypassAttempt", bypassAttempt is RewriteResult.ApiFailure)
+    }
 }

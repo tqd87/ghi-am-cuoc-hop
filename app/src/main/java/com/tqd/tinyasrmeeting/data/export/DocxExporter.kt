@@ -97,6 +97,17 @@ object DocxExporter {
                     }
                     body.append("</w:p>\n")
                 }
+                is MdBlock.OrderedItem -> {
+                    body.append(
+                        "<w:p><w:pPr><w:ind w:left=\"420\" w:hanging=\"260\"/>" +
+                            "<w:spacing w:after=\"80\"/></w:pPr>"
+                    )
+                    body.append(runXml(MdSpan("${block.marker}  "), forceBold = true, colorHex = "111111"))
+                    for (s in block.spans) {
+                        body.append(runXml(s))
+                    }
+                    body.append("</w:p>\n")
+                }
                 is MdBlock.TaskItem -> {
                     val box = if (block.checked) "☑  " else "☐  "
                     body.append(
