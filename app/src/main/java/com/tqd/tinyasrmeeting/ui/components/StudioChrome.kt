@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -52,6 +52,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -119,6 +121,8 @@ fun SpecularCard(
     containerBottomColor: Color? = null,
     borderWidth: Dp = DesignTokens.Hairline,
     onClick: (() -> Unit)? = null,
+    innerUnderlay: (DrawScope.() -> Unit)? = null,
+    innerOverlay: (DrawScope.() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = SoHopTheme.palette
@@ -136,19 +140,28 @@ fun SpecularCard(
         modifier = modifier
             .clip(shape)
             .background(Brush.verticalGradient(listOf(topFill, bottomFill)), shape)
+            .then(if (innerUnderlay != null) Modifier.drawBehind(innerUnderlay) else Modifier)
             .border(
                 width = borderWidth,
                 brush = Brush.verticalGradient(listOf(rimTop, rimBottom)),
                 shape = shape
             )
-            .then(clickableMod),
-        content = content
-    )
+            .then(clickableMod)
+    ) {
+        content()
+        if (innerOverlay != null) {
+            Spacer(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawBehind(innerOverlay)
+            )
+        }
+    }
 }
 
 /**
  * Hero acoustic console card combining SpecularCard with L-shaped viewfinder corner brackets
- * (`Vaultic` motif) and an internal radial stage glow (`Kestrel` motif).
+ * (`Vaultic` motif) and an internal clipped radial stage glow (`Kestrel` motif).
  */
 @Composable
 fun ViewfinderStageCard(
@@ -159,18 +172,21 @@ fun ViewfinderStageCard(
     val palette = SoHopTheme.palette
     val shape = RoundedCornerShape(DesignTokens.RadiusCard)
     val bracketColor = if (isRecording) {
-        palette.accentRecord.copy(alpha = 0.75f)
+        palette.accentRecord.copy(alpha = 0.78f)
     } else {
-        palette.brand.copy(alpha = 0.55f)
+        palette.brand.copy(alpha = 0.60f)
     }
     val innerGlow = if (isRecording) {
-        palette.accentRecord.copy(alpha = if (palette.isDark) 0.14f else 0.08f)
+        palette.accentRecord.copy(alpha = if (palette.isDark) 0.16f else 0.09f)
     } else {
-        palette.brand.copy(alpha = if (palette.isDark) 0.10f else 0.06f)
+        palette.brand.copy(alpha = if (palette.isDark) 0.12f else 0.07f)
     }
 
     SpecularCard(
-        modifier = modifier.drawWithContent {
+        modifier = modifier,
+        shape = shape,
+        accentBorderColor = if (isRecording) palette.accentRecord.copy(alpha = 0.45f) else palette.specularBorder,
+        innerUnderlay = {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(innerGlow, Color.Transparent),
@@ -178,7 +194,8 @@ fun ViewfinderStageCard(
                     radius = size.width * 0.65f
                 )
             )
-            drawContent()
+        },
+        innerOverlay = {
             val arm = 12.dp.toPx()
             val inset = 9.dp.toPx()
             val stroke = 1.4.dp.toPx()
@@ -195,14 +212,14 @@ fun ViewfinderStageCard(
             drawLine(bracketColor, Offset(size.width - inset - arm, size.height - inset), Offset(size.width - inset, size.height - inset), stroke, StrokeCap.Square)
             drawLine(bracketColor, Offset(size.width - inset, size.height - inset - arm), Offset(size.width - inset, size.height - inset), stroke, StrokeCap.Square)
         },
-        shape = shape,
-        accentBorderColor = if (isRecording) palette.accentRecord.copy(alpha = 0.45f) else palette.specularBorder,
         content = content
     )
 }
 
 /**
  * Symmetric 28-bar centerline capsule waveform visualizer (`Windlass` + `Overdrive Audio`).
+ * Only ticks an infinite phase loop while [isRecording] is true, and reads animation states
+ * strictly inside the Canvas draw block to avoid per-frame recomposition.
  */
 @Composable
 fun AcousticWaveformCanvas(
@@ -211,17 +228,8 @@ fun AcousticWaveformCanvas(
     modifier: Modifier = Modifier
 ) {
     val palette = SoHopTheme.palette
-    val infinite = rememberInfiniteTransition(label = "acoustic_wave")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_phase"
-    )
-    val smoothLevel by animateFloatAsState(
+    val phaseState = if (isRecording) rememberWavePhaseState() else null
+    val smoothLevelState = animateFloatAsState(
         targetValue = if (isRecording) level.coerceIn(0.10f, 1f) else 0f,
         animationSpec = spring(stiffness = 220f),
         label = "wave_level"
@@ -233,6 +241,8 @@ fun AcousticWaveformCanvas(
         val step = size.width / barCount
         val barWidth = (step * 0.44f).coerceIn(2.dp.toPx(), 4.dp.toPx())
         val corner = CornerRadius(barWidth / 2f, barWidth / 2f)
+        val phase = phaseState?.value ?: 0.65f
+        val smoothLevel = smoothLevelState.value
 
         // Subtle centerline axis
         drawLine(
@@ -252,8 +262,8 @@ fun AcousticWaveformCanvas(
                 (0.18f + smoothLevel * (0.48f + 0.52f * ripple) * envelope * (0.75f + 0.25f * harmonic))
                     .coerceIn(0.10f, 0.96f)
             } else {
-                (0.12f + 0.24f * envelope * (0.55f + 0.45f * ripple))
-                    .coerceIn(0.08f, 0.40f)
+                (0.14f + 0.28f * envelope * (0.55f + 0.45f * ripple))
+                    .coerceIn(0.08f, 0.44f)
             }
 
             val halfH = (size.height * 0.46f * ratio).coerceAtLeast(2.dp.toPx())
@@ -267,9 +277,9 @@ fun AcousticWaveformCanvas(
                 }
             } else {
                 if (i in 10..17) {
-                    palette.brand.copy(alpha = 0.70f)
+                    palette.brand.copy(alpha = 0.72f)
                 } else {
-                    palette.inkTertiary.copy(alpha = 0.55f)
+                    palette.inkTertiary.copy(alpha = 0.58f)
                 }
             }
 
@@ -281,6 +291,20 @@ fun AcousticWaveformCanvas(
             )
         }
     }
+}
+
+@Composable
+private fun rememberWavePhaseState(): State<Float> {
+    val infinite = rememberInfiniteTransition(label = "acoustic_wave")
+    return infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wave_phase"
+    )
 }
 
 /**
@@ -623,36 +647,23 @@ fun HairlineIconButton(
 }
 
 /**
- * Crisp status dot with an animated radial pulse ring when active.
+ * Crisp status dot with an animated radial pulse ring ONLY while [active] is true.
+ * Animated alpha is applied in the graphics layer phase to avoid per-frame recomposition.
  */
 @Composable
 fun PulsingBeacon(
     color: Color,
     active: Boolean,
-    size: Dp = 8.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    size: Dp = 8.dp
 ) {
-    val infinite = rememberInfiniteTransition(label = "beacon")
-    val pulse by infinite.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "beacon_pulse"
-    )
     val haloSize = size * 2.1f
     Box(
         modifier = modifier.size(if (active) haloSize else size),
         contentAlignment = Alignment.Center
     ) {
         if (active) {
-            Box(
-                modifier = Modifier
-                    .size(haloSize)
-                    .background(color.copy(alpha = 0.28f * pulse), CircleShape)
-            )
+            PulsingHalo(color = color, haloSize = haloSize)
         }
         Box(
             modifier = Modifier
@@ -662,14 +673,34 @@ fun PulsingBeacon(
     }
 }
 
+@Composable
+private fun PulsingHalo(color: Color, haloSize: Dp) {
+    val infinite = rememberInfiniteTransition(label = "beacon")
+    val pulseState = infinite.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "beacon_pulse"
+    )
+    Box(
+        modifier = Modifier
+            .size(haloSize)
+            .graphicsLayer { alpha = 0.28f * pulseState.value }
+            .background(color, CircleShape)
+    )
+}
+
 /**
  * Compact monospace section eyebrow used consistently across Studio screens.
  */
 @Composable
 fun StudioSectionHeader(
     title: String,
-    trailing: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailing: String? = null
 ) {
     val palette = SoHopTheme.palette
     Row(
@@ -680,13 +711,19 @@ fun StudioSectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.labelSmall,
-            color = palette.inkSecondary
+            color = palette.inkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = if (!trailing.isNullOrBlank()) Modifier.weight(1f, fill = false) else Modifier
         )
         if (!trailing.isNullOrBlank()) {
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = trailing,
                 style = MaterialTheme.typography.labelSmall,
-                color = palette.inkTertiary
+                color = palette.inkTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -723,7 +760,9 @@ fun StudioStepHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            color = palette.ink
+            color = palette.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -732,7 +771,10 @@ fun StudioStepHeader(
  * Vertical hairline spacer helper for compact telemetry rows.
  */
 @Composable
-fun VerticalHairline(height: Dp = 28.dp, modifier: Modifier = Modifier) {
+fun VerticalHairline(
+    modifier: Modifier = Modifier,
+    height: Dp = 28.dp
+) {
     val palette = SoHopTheme.palette
     Spacer(
         modifier = modifier

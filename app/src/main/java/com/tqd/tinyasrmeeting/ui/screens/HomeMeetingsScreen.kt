@@ -10,10 +10,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +28,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Close
@@ -168,7 +174,8 @@ fun HomeMeetingsScreen(
                                     letterSpacing = 0.8.sp
                                 ),
                                 color = palette.inkSecondary,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -200,15 +207,17 @@ fun HomeMeetingsScreen(
                 HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
             }
 
+            val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .imePadding(),
                 contentPadding = PaddingValues(
                     start = DesignTokens.Grid2,
                     end = DesignTokens.Grid2,
                     top = DesignTokens.Grid2,
-                    bottom = 140.dp
+                    bottom = 112.dp + navBarBottom
                 ),
                 verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
             ) {
@@ -364,6 +373,7 @@ fun HomeMeetingsScreen(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             placeholder = "Tìm cuộc họp, người tham dự, nội dung...",
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             leadingIcon = {
                                 Icon(
                                     Icons.Outlined.Search,
@@ -530,6 +540,7 @@ private fun HeroAcousticConsole(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -544,13 +555,18 @@ private fun HeroAcousticConsole(
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.7.sp
                         ),
-                        color = statusColor
+                        color = statusColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = "VI · BEAM-4",
                     style = MaterialTheme.typography.labelSmall,
-                    color = palette.inkTertiary
+                    color = palette.inkTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -645,9 +661,10 @@ private fun TelemetryMetricCell(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.2.sp),
             color = palette.inkTertiary,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = value,

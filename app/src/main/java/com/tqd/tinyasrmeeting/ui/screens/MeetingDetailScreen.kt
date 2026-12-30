@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -126,6 +127,7 @@ fun MeetingDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .imePadding()
         ) {
             // Obsidian Top Header + Segmented Pill Control
             Column {
@@ -365,7 +367,10 @@ private fun TranscriptTabContent(
                                 Text(
                                     text = "$wordCount TỪ · TINYASR VI",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary
+                                    color = palette.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Row(
                                     modifier = Modifier
@@ -386,7 +391,8 @@ private fun TranscriptTabContent(
                                     Text(
                                         "Chép gốc",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = palette.brandText
+                                        color = palette.brandText,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -830,13 +836,16 @@ private fun DocumentTabContent(
                                 .background(palette.ctaPrimary)
                                 .clickable {
                                     onExportDocx(meeting.title, selectedTemplate.fileSuffix, activeDoc.contentMarkdown)
-                                },
+                                }
+                                .padding(horizontal = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "Xuất .docx",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = palette.onCtaPrimary
+                                color = palette.onCtaPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -953,7 +962,13 @@ private fun ExportActionButton(
             verticalArrangement = Arrangement.Center
         ) {
             Icon(icon, contentDescription = label, tint = palette.ink, modifier = Modifier.size(16.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.ink)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = palette.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

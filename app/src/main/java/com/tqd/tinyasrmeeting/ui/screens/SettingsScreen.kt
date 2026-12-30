@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,7 +24,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -179,6 +182,7 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(DesignTokens.Grid2),
                 verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)
@@ -227,6 +231,10 @@ fun SettingsScreen(
                             placeholder = selectedPreset.keyPlaceholder,
                             label = "API Key",
                             visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false
+                            ),
                             trailingIcon = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
@@ -456,13 +464,18 @@ fun SettingsScreen(
                                     value = baseUrl,
                                     onValueChange = { baseUrl = it },
                                     label = "Base URL (OpenAI-compatible)",
-                                    placeholder = "https://..."
+                                    placeholder = "https://...",
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Uri,
+                                        autoCorrectEnabled = false
+                                    )
                                 )
                                 StudioTextField(
                                     value = model,
                                     onValueChange = { model = it },
                                     label = "Model ID",
-                                    placeholder = "Ví dụ: qwen3-32b"
+                                    placeholder = "Ví dụ: qwen3-32b",
+                                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false)
                                 )
                             }
                         }
