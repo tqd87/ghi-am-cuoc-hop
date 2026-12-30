@@ -7,6 +7,7 @@ import android.util.Base64
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -58,8 +59,30 @@ data class ApiSettings(
  */
 class ApiSettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    init {
+        migrateLegacyKeyIfNeeded()
+    }
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<ApiSettings> = _settings.asStateFlow()
+
+    /**
+     * One-time migration moving v1.0.0 single `api_key_enc` slot into `api_key_enc_<providerId>`
+     * based on the original stored `base_url`, then deleting the legacy key so clearing or
+     * switching providers can never leak or resurrect an old secret.
+     */
+    private fun migrateLegacyKeyIfNeeded() {
+        val legacyEnc = prefs.getString(KEY_API_KEY_ENC_LEGACY, null) ?: return
+        val editor = prefs.edit().remove(KEY_API_KEY_ENC_LEGACY)
+        if (legacyEnc.isNotBlank()) {
+            val originalProvider = detectProviderId(prefs.getString(KEY_BASE_URL, null).orEmpty())
+                ?: DEFAULT_PROVIDER_ID
+            val targetKey = providerKeyPref(originalProvider)
+            if (!prefs.contains(targetKey)) {
+                editor.putString(targetKey, legacyEnc)
+            }
+        }
+        editor.apply()
+    }
 
     fun load(): ApiSettings {
         val rawProviderId = prefs.getString(KEY_PROVIDER_ID, null).orEmpty()
@@ -70,9 +93,8 @@ class ApiSettingsStore(context: Context) {
             detectProviderId(rawBaseUrl) ?: DEFAULT_PROVIDER_ID
         }
         val preset = presetById(providerId) ?: PRESETS.first()
-        val baseUrl = rawBaseUrl.ifBlank { preset.baseUrl.ifBlank { DEFAULT_BASE_URL } }
-        val model = prefs.getString(KEY_MODEL, null).orEmpty()
-            .ifBlank { preset.defaultModel.ifBlank { DEFAULT_MODEL } }
+        val baseUrl = rawBaseUrl.ifBlank { preset.baseUrl }
+        val model = prefs.getString(KEY_MODEL, null).orEmpty().ifBlank { preset.defaultModel }
         val apiKey = loadKeyForProvider(providerId)
         val themeRaw = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
         val themeMode = runCatching { ThemeMode.valueOf(themeRaw) }.getOrDefault(ThemeMode.SYSTEM)
@@ -90,43 +112,44 @@ class ApiSettingsStore(context: Context) {
 
     fun loadKeyForProvider(providerId: String): String {
         val perProvider = prefs.getString(providerKeyPref(providerId), null)
-        if (!perProvider.isNullOrBlank()) {
-            return decryptSecret(perProvider)
-        }
-        // Backward compatibility: fall back to legacy single-key slot only if it belongs to this provider.
-        val legacyBase = prefs.getString(KEY_BASE_URL, null).orEmpty()
-        val legacyEnc = prefs.getString(KEY_API_KEY_ENC_LEGACY, null)
-        if (!legacyEnc.isNullOrBlank() && detectProviderId(legacyBase) == providerId) {
-            return decryptSecret(legacyEnc)
-        }
-        return ""
+        if (perProvider.isNullOrBlank()) return ""
+        return decryptSecret(perProvider)
     }
 
     private fun loadConfiguredProviderIds(): Set<String> {
         val out = mutableSetOf<String>()
         for (p in PRESETS) {
-            if (!prefs.getString(providerKeyPref(p.id), null).isNullOrBlank()) {
+            val enc = prefs.getString(providerKeyPref(p.id), null)
+            if (!enc.isNullOrBlank() && decryptSecret(enc).isNotBlank()) {
                 out.add(p.id)
             }
-        }
-        val legacyEnc = prefs.getString(KEY_API_KEY_ENC_LEGACY, null)
-        if (!legacyEnc.isNullOrBlank()) {
-            detectProviderId(prefs.getString(KEY_BASE_URL, null).orEmpty())?.let { out.add(it) }
         }
         return out
     }
 
     /**
      * Persists configuration and encrypts [ApiSettings.apiKey] into Android Keystore.
-     * Returns [Result.failure] if encrypting a non-empty key fails (never silently saves empty ciphertext).
+     * Validates custom Base URL/Model (never silently falls back to OpenCode Go defaults),
+     * clears legacy secret key, and returns the normalized saved [ApiSettings] on success.
      */
-    fun save(updated: ApiSettings): Result<Unit> {
+    fun save(updated: ApiSettings): Result<ApiSettings> {
         val cleanProvider = updated.providerId.trim().ifBlank { DEFAULT_PROVIDER_ID }
         val preset = presetById(cleanProvider)
+        val isCustom = preset?.isCustom == true
+
         val cleanUrl = updated.baseUrl.trim().trimEnd('/').ifBlank {
+            if (isCustom) {
+                return Result.failure(IllegalArgumentException("Vui lòng nhập Base URL cho Máy chủ riêng."))
+            }
             preset?.baseUrl?.takeIf { it.isNotBlank() } ?: DEFAULT_BASE_URL
         }
+        if (cleanUrl.toHttpUrlOrNull() == null) {
+            return Result.failure(IllegalArgumentException("Base URL không hợp lệ."))
+        }
         val cleanModel = updated.model.trim().ifBlank {
+            if (isCustom) {
+                return Result.failure(IllegalArgumentException("Vui lòng nhập Model ID cho Máy chủ riêng."))
+            }
             preset?.defaultModel?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL
         }
         val cleanKey = updated.apiKey.trim()
@@ -142,6 +165,7 @@ class ApiSettingsStore(context: Context) {
         }
 
         prefs.edit()
+            .remove(KEY_API_KEY_ENC_LEGACY)
             .putString(KEY_PROVIDER_ID, cleanProvider)
             .putString(KEY_BASE_URL, cleanUrl)
             .putString(KEY_MODEL, cleanModel)
@@ -150,14 +174,15 @@ class ApiSettingsStore(context: Context) {
             .putBoolean(KEY_DELETE_AUDIO, updated.deleteAudioAfterTranscribe)
             .apply()
 
-        _settings.value = updated.copy(
+        val normalized = updated.copy(
             providerId = cleanProvider,
             baseUrl = cleanUrl,
             model = cleanModel,
             apiKey = cleanKey,
             configuredProviderIds = loadConfiguredProviderIds()
         )
-        return Result.success(Unit)
+        _settings.value = normalized
+        return Result.success(normalized)
     }
 
     fun saveThemeMode(mode: ThemeMode) {
@@ -348,16 +373,29 @@ class ApiSettingsStore(context: Context) {
             return modelId.substringAfterLast('/').ifBlank { DEFAULT_MODEL }
         }
 
+        fun isConfigured(settings: ApiSettings): Boolean {
+            val url = settings.baseUrl.trim().toHttpUrlOrNull() ?: return false
+            if (settings.model.isBlank()) return false
+            val preset = presetById(settings.providerId)
+            return if (preset?.isCustom == true) {
+                !OpenAiCompatibleRewriter.isPublicHost(url) || settings.apiKey.isNotBlank()
+            } else {
+                settings.apiKey.isNotBlank()
+            }
+        }
+
         fun detectProviderId(baseUrl: String): String? {
-            val clean = baseUrl.trim().trimEnd('/').lowercase()
-            if (clean.isEmpty()) return null
-            if (clean.contains("opencode.ai")) return "opencode-go"
-            if (clean.contains("generativelanguage.googleapis.com")) return "gemini"
-            if (clean.contains("api.deepseek.com")) return "deepseek"
-            if (clean.contains("api.openai.com")) return "openai"
-            if (clean.contains("openrouter.ai")) return "openrouter"
-            if (clean.contains("api.groq.com")) return "groq"
-            return "custom"
+            val parsed = baseUrl.trim().toHttpUrlOrNull() ?: return null
+            val host = parsed.host.lowercase()
+            return when {
+                host == "opencode.ai" || host.endsWith(".opencode.ai") -> "opencode-go"
+                host == "generativelanguage.googleapis.com" -> "gemini"
+                host == "api.deepseek.com" -> "deepseek"
+                host == "api.openai.com" -> "openai"
+                host == "openrouter.ai" || host.endsWith(".openrouter.ai") -> "openrouter"
+                host == "api.groq.com" -> "groq"
+                else -> "custom"
+            }
         }
     }
 }

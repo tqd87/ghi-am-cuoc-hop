@@ -78,7 +78,7 @@ fun SettingsScreen(
     initialSettings: ApiSettings,
     loadKeyForProvider: (String) -> String,
     onBack: () -> Unit,
-    onSave: (ApiSettings) -> Result<Unit>,
+    onSave: (ApiSettings) -> Result<ApiSettings>,
     onSaveThemeMode: (ThemeMode) -> Unit,
     onSaveDeleteAudio: (Boolean) -> Unit,
     onTestConnection: suspend (ApiSettings) -> Result<String>
@@ -364,19 +364,18 @@ fun SettingsScreen(
                             .clickable(enabled = !busy) {
                                 val draft = buildDraft()
                                 val saveRes = onSave(draft)
-                                if (saveRes.isFailure) {
-                                    statusMsg = false to (saveRes.exceptionOrNull()?.message ?: "Không thể lưu API Key.")
+                                val saved = saveRes.getOrElse { err ->
+                                    statusMsg = false to (err.message ?: "Không thể lưu cấu hình.")
                                     return@clickable
                                 }
-                                if (draft.apiKey.isNotEmpty()) {
-                                    configuredIds = configuredIds + draft.providerId
-                                } else {
-                                    configuredIds = configuredIds - draft.providerId
-                                }
+                                baseUrl = saved.baseUrl
+                                model = saved.model
+                                apiKey = saved.apiKey
+                                configuredIds = saved.configuredProviderIds
                                 busy = true
                                 statusMsg = null
                                 scope.launch {
-                                    val testRes = onTestConnection(draft)
+                                    val testRes = onTestConnection(saved)
                                     busy = false
                                     statusMsg = testRes.fold(
                                         onSuccess = { true to "Đã lưu & $it" },
@@ -416,16 +415,18 @@ fun SettingsScreen(
                             .clickable(enabled = !busy) {
                                 val draft = buildDraft()
                                 val saveRes = onSave(draft)
-                                if (saveRes.isSuccess) {
-                                    configuredIds = if (draft.apiKey.isNotEmpty()) {
-                                        configuredIds + draft.providerId
-                                    } else {
-                                        configuredIds - draft.providerId
+                                saveRes.fold(
+                                    onSuccess = { saved ->
+                                        baseUrl = saved.baseUrl
+                                        model = saved.model
+                                        apiKey = saved.apiKey
+                                        configuredIds = saved.configuredProviderIds
+                                        statusMsg = true to "Đã lưu cấu hình ${selectedPreset.name} an toàn trên máy."
+                                    },
+                                    onFailure = { err ->
+                                        statusMsg = false to (err.message ?: "Không thể lưu cấu hình.")
                                     }
-                                    statusMsg = true to "Đã lưu cấu hình ${selectedPreset.name} an toàn trên máy."
-                                } else {
-                                    statusMsg = false to (saveRes.exceptionOrNull()?.message ?: "Không thể lưu API Key.")
-                                }
+                                )
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -581,7 +582,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(DesignTokens.GridHalf)
                 ) {
                     Text(
-                        text = "Sổ Họp v1.1 · Nội bộ",
+                        text = "Sổ Họp v1.1.0 · Nội bộ",
                         style = MaterialTheme.typography.labelLarge,
                         color = palette.ink,
                         fontWeight = FontWeight.SemiBold

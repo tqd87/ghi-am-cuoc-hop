@@ -102,7 +102,7 @@ fun MeetingDetailScreen(
     val activePreset = remember(apiSettings.providerId) {
         ApiSettingsStore.presetById(apiSettings.providerId) ?: ApiSettingsStore.PRESETS.first()
     }
-    val hasApiKey = apiSettings.apiKey.isNotBlank() || activePreset.isCustom
+    val hasApiKey = remember(apiSettings) { ApiSettingsStore.isConfigured(apiSettings) }
     val modelLabel = remember(apiSettings.model) { ApiSettingsStore.friendlyModelLabel(apiSettings.model) }
 
     var activeTab by remember { mutableIntStateOf(if (documents.any { it.status == DocumentStatus.READY }) 1 else 0) }
@@ -487,15 +487,20 @@ private fun TranscriptTabContent(
                             style = MaterialTheme.typography.labelMedium,
                             color = palette.inkSecondary
                         )
-                        Text(
-                            text = if (hasApiKey) modelLabel else "Chưa gắn Key",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (hasApiKey) palette.brandText else palette.warningText,
+                        Box(
                             modifier = Modifier
-                                .heightIn(min = 32.dp)
+                                .heightIn(min = DesignTokens.MinTouchTarget)
+                                .clip(RoundedCornerShape(DesignTokens.RadiusChip))
                                 .clickable(onClick = onOpenSettings)
-                                .padding(horizontal = 4.dp)
-                        )
+                                .padding(horizontal = DesignTokens.Grid1),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (hasApiKey) modelLabel else "Chưa gắn Key",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (hasApiKey) palette.brandText else palette.warningText
+                            )
+                        }
                     }
 
                     TemplateBentoGrid(

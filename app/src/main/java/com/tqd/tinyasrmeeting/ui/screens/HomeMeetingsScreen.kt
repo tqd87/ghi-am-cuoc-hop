@@ -105,7 +105,7 @@ fun HomeMeetingsScreen(
     val activePreset = remember(apiSettings.providerId) {
         ApiSettingsStore.presetById(apiSettings.providerId) ?: ApiSettingsStore.PRESETS.first()
     }
-    val hasApiKey = apiSettings.apiKey.isNotBlank() || activePreset.isCustom
+    val hasApiKey = remember(apiSettings) { ApiSettingsStore.isConfigured(apiSettings) }
     val totalReadyDocs = remember(docsByMeeting) {
         docsByMeeting.values.flatten().count { it.status == DocumentStatus.READY }
     }
