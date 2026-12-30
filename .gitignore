@@ -31,3 +31,8 @@ samples/
 .DS_Store
 .idea/
 *.iml
+
+# Cloudflare Worker build / local state
+.wrangler/
+cloudflare/update-worker/node_modules/
+cloudflare/update-worker/worker-configuration.d.ts

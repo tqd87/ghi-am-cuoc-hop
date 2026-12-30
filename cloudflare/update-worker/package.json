@@ -1,0 +1,10 @@
+{
+  "name": "so-hop-updates",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "wrangler types",
+    "dry-run": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy"
+  }
+}

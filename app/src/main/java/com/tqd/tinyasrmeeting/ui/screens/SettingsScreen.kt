@@ -33,12 +33,14 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -60,11 +62,14 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tqd.tinyasrmeeting.BuildConfig
 import com.tqd.tinyasrmeeting.data.llm.ApiSettings
 import com.tqd.tinyasrmeeting.data.llm.ApiSettingsStore
 import com.tqd.tinyasrmeeting.data.llm.GlassStyle
 import com.tqd.tinyasrmeeting.data.llm.LlmPreset
 import com.tqd.tinyasrmeeting.data.llm.ThemeMode
+import com.tqd.tinyasrmeeting.data.update.UpdateManifest
+import com.tqd.tinyasrmeeting.data.update.UpdateUiState
 import com.tqd.tinyasrmeeting.ui.components.LiquidGlassCapsuleButton
 import com.tqd.tinyasrmeeting.ui.components.LiquidGlassIconButton
 import com.tqd.tinyasrmeeting.ui.components.PulsingBeacon
@@ -78,6 +83,8 @@ import com.tqd.tinyasrmeeting.ui.components.TelemetryChip
 import com.tqd.tinyasrmeeting.ui.theme.DesignTokens
 import com.tqd.tinyasrmeeting.ui.theme.SoHopTheme
 import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
 
 /**
  * Calm Settings screen organized around the raw `.md`-first workflow:
@@ -95,7 +102,12 @@ fun SettingsScreen(
     onSaveThemeMode: (ThemeMode) -> Unit,
     onSaveGlassStyle: (GlassStyle) -> Unit,
     onSaveDeleteAudio: (Boolean) -> Unit,
-    onTestConnection: suspend (ApiSettings) -> Result<String>
+    onTestConnection: suspend (ApiSettings) -> Result<String>,
+    updateState: UpdateUiState,
+    onCheckUpdate: () -> Unit,
+    onStartUpdate: (UpdateManifest) -> Unit,
+    onInstallReadyUpdate: (UpdateManifest, File) -> Unit,
+    onRequestInstallPermission: () -> Unit
 ) {
     val palette = SoHopTheme.palette
     val context = LocalContext.current
@@ -642,7 +654,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // 4. Author & Version Attribution
+                // 4. Author, Auto-Update & Version Attribution
                 SpecularCard(
                     containerTopColor = palette.surfaceSubtle,
                     containerBottomColor = palette.surface,
@@ -650,25 +662,144 @@ fun SettingsScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(DesignTokens.Grid2),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = "Sổ Họp v1.3.0 · Liquid Glass",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = palette.ink,
-                            fontWeight = FontWeight.SemiBold
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Sổ Họp v${BuildConfig.VERSION_NAME} · Liquid Glass",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.ink,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Tác giả: DũngTQ - 0976202028",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.ink,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "STT ngoại tuyến: dkaraush/tinyasr (vi.tzf, Silero VAD, tinypar.tpar) — GPL-3.0-or-later. Thiết kế theo hệ Liquid Glass từ Qiaomu UI Learn.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.inkSecondary
+                            )
+                        }
+
+                        HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairlineStrong)
+
+                        StudioSectionHeader(
+                            title = "CẬP NHẬT TỰ ĐỘNG · CLOUDFLARE",
+                            trailing = "CODE ${BuildConfig.VERSION_CODE}"
                         )
+
+                        val statusText = when (updateState) {
+                            UpdateUiState.Idle -> "Tự động kiểm tra bản mới mỗi lần mở ứng dụng."
+                            UpdateUiState.Checking -> "Đang kiểm tra bản cập nhật từ Cloudflare..."
+                            UpdateUiState.UpToDate -> "Bạn đang ở phiên bản mới nhất (v${BuildConfig.VERSION_NAME})."
+                            is UpdateUiState.Available -> if (updateState.manifest.sizeBytes > 0L) {
+                                "Có bản mới v${updateState.manifest.versionName} (${String.format(Locale("vi", "VN"), "%.1f MB", updateState.manifest.sizeBytes / (1024.0 * 1024.0))})."
+                            } else {
+                                "Có bản mới v${updateState.manifest.versionName} sẵn sàng tải."
+                            }
+                            is UpdateUiState.Downloading -> {
+                                val pct = if (updateState.totalBytes > 0L) {
+                                    ((updateState.downloadedBytes.toFloat() / updateState.totalBytes.toFloat()) * 100).toInt().coerceIn(0, 100)
+                                } else 0
+                                "Đang tải v${updateState.manifest.versionName} ($pct%)..."
+                            }
+                            is UpdateUiState.Verifying -> "Đang xác thực mã SHA-256..."
+                            is UpdateUiState.NeedsInstallPermission -> "Cần bật quyền cài đặt từ nguồn không xác định cho Sổ Họp."
+                            is UpdateUiState.ReadyToInstall -> "Đã tải xong v${updateState.manifest.versionName} và xác thực an toàn."
+                            is UpdateUiState.Error -> updateState.message
+                        }
+
                         Text(
-                            text = "Tác giả: DũngTQ - 0976202028",
+                            text = statusText,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = palette.ink,
-                            fontWeight = FontWeight.Medium
+                            color = when (updateState) {
+                                is UpdateUiState.Error -> palette.accentText
+                                UpdateUiState.UpToDate -> palette.successText
+                                is UpdateUiState.Available,
+                                is UpdateUiState.ReadyToInstall -> palette.brandText
+                                is UpdateUiState.NeedsInstallPermission -> palette.warningText
+                                else -> palette.inkSecondary
+                            }
                         )
-                        Text(
-                            text = "STT ngoại tuyến: dkaraush/tinyasr (vi.tzf, Silero VAD, tinypar.tpar) — GPL-3.0-or-later. Thiết kế theo hệ Liquid Glass từ Qiaomu UI Learn.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.inkSecondary
-                        )
+
+                        if (updateState is UpdateUiState.Downloading || updateState is UpdateUiState.Verifying) {
+                            if (updateState is UpdateUiState.Downloading && updateState.totalBytes > 0L) {
+                                LinearProgressIndicator(
+                                    progress = { (updateState.downloadedBytes.toFloat() / updateState.totalBytes.toFloat()).coerceIn(0.02f, 1f) },
+                                    color = palette.brand,
+                                    trackColor = palette.brandContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(DesignTokens.RadiusPill))
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    color = palette.brand,
+                                    trackColor = palette.brandContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(DesignTokens.RadiusPill))
+                                )
+                            }
+                        } else {
+                            when (updateState) {
+                                is UpdateUiState.Available -> LiquidGlassCapsuleButton(
+                                    label = "Tải & Cập nhật v${updateState.manifest.versionName}",
+                                    icon = Icons.Outlined.SystemUpdate,
+                                    luminousFillColor = palette.brand,
+                                    contentColor = palette.onBrand,
+                                    onClick = { onStartUpdate(updateState.manifest) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                is UpdateUiState.NeedsInstallPermission -> LiquidGlassCapsuleButton(
+                                    label = "Cấp quyền & Cài đặt",
+                                    luminousFillColor = palette.brand,
+                                    contentColor = palette.onBrand,
+                                    onClick = onRequestInstallPermission,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                is UpdateUiState.ReadyToInstall -> LiquidGlassCapsuleButton(
+                                    label = "Cài đặt ngay v${updateState.manifest.versionName}",
+                                    luminousFillColor = palette.brand,
+                                    contentColor = palette.onBrand,
+                                    onClick = { onInstallReadyUpdate(updateState.manifest, updateState.apkFile) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                UpdateUiState.Checking -> Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = DesignTokens.MinTouchTarget),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = palette.brand,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                else -> LiquidGlassCapsuleButton(
+                                    label = if (updateState is UpdateUiState.Error && updateState.manifest != null) {
+                                        "Thử tải lại bản mới"
+                                    } else {
+                                        "Kiểm tra cập nhật"
+                                    },
+                                    icon = Icons.Outlined.SystemUpdate,
+                                    onClick = {
+                                        if (updateState is UpdateUiState.Error && updateState.manifest != null) {
+                                            onStartUpdate(updateState.manifest)
+                                        } else {
+                                            onCheckUpdate()
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(DesignTokens.Grid2))

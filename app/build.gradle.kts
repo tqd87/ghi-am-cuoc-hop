@@ -14,8 +14,14 @@ android {
         applicationId = "com.tqd.tinyasrmeeting"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.3.1"
+
+        buildConfigField(
+            "String",
+            "UPDATE_MANIFEST_URL",
+            "\"https://so-hop-updates.ngulongyquan.workers.dev/latest.json\""
+        )
 
         ndk {
             abiFilters += "arm64-v8a"

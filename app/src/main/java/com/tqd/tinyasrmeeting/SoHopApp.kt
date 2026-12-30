@@ -8,6 +8,7 @@ import com.tqd.tinyasrmeeting.data.llm.ApiSettingsStore
 import com.tqd.tinyasrmeeting.data.llm.DocumentRewriter
 import com.tqd.tinyasrmeeting.data.llm.OpenAiCompatibleRewriter
 import com.tqd.tinyasrmeeting.data.stt.TinyAsrEngine
+import com.tqd.tinyasrmeeting.data.update.AppUpdateManager
 import com.tqd.tinyasrmeeting.worker.TranscribeWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,10 +21,12 @@ class SoHopApp : Application() {
     val settingsStore: ApiSettingsStore by lazy { ApiSettingsStore(this) }
     val tinyAsrEngine: TinyAsrEngine by lazy { TinyAsrEngine(this) }
     val documentRewriter: DocumentRewriter by lazy { OpenAiCompatibleRewriter() }
+    val updateManager: AppUpdateManager by lazy { AppUpdateManager() }
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
+        appScope.launch { updateManager.cleanupStaleApks(cacheDir) }
         recoverInterruptedRecordings()
     }
 

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,6 +66,8 @@ import com.tqd.tinyasrmeeting.data.db.MeetingEntity
 import com.tqd.tinyasrmeeting.data.db.MeetingStatus
 import com.tqd.tinyasrmeeting.data.llm.ApiSettings
 import com.tqd.tinyasrmeeting.data.llm.ApiSettingsStore
+import com.tqd.tinyasrmeeting.data.update.UpdateManifest
+import com.tqd.tinyasrmeeting.data.update.UpdateUiState
 import com.tqd.tinyasrmeeting.service.RecordingForegroundService
 import com.tqd.tinyasrmeeting.service.RecordingState
 import com.tqd.tinyasrmeeting.ui.components.AcousticWaveformCanvas
@@ -83,6 +86,7 @@ import com.tqd.tinyasrmeeting.ui.components.VerticalHairline
 import com.tqd.tinyasrmeeting.ui.components.ViewfinderStageCard
 import com.tqd.tinyasrmeeting.ui.theme.DesignTokens
 import com.tqd.tinyasrmeeting.ui.theme.SoHopTheme
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -94,6 +98,11 @@ fun HomeMeetingsScreen(
     docsByMeeting: Map<String, List<MeetingDocumentEntity>>,
     recordingState: RecordingState,
     apiSettings: ApiSettings,
+    updateState: UpdateUiState,
+    onStartUpdate: (UpdateManifest) -> Unit,
+    onInstallReadyUpdate: (UpdateManifest, File) -> Unit,
+    onRequestInstallPermission: () -> Unit,
+    onDismissUpdate: () -> Unit,
     onStartRecording: (title: String, participants: String, terms: String) -> Unit,
     onStopRecording: () -> Unit,
     onImportAudio: (title: String, participants: String, terms: String) -> Unit,
@@ -194,6 +203,25 @@ fun HomeMeetingsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
             ) {
+                // Auto-update card (ONLY visible when a newer Cloudflare release or active update exists)
+                val showHomeUpdateCard = updateState is UpdateUiState.Available ||
+                    updateState is UpdateUiState.Downloading ||
+                    updateState is UpdateUiState.Verifying ||
+                    updateState is UpdateUiState.NeedsInstallPermission ||
+                    updateState is UpdateUiState.ReadyToInstall ||
+                    (updateState is UpdateUiState.Error && updateState.manifest != null)
+                if (showHomeUpdateCard) {
+                    item {
+                        UpdateStatusCard(
+                            updateState = updateState,
+                            onStartUpdate = onStartUpdate,
+                            onInstallReadyUpdate = onInstallReadyUpdate,
+                            onRequestInstallPermission = onRequestInstallPermission,
+                            onDismissUpdate = onDismissUpdate
+                        )
+                    }
+                }
+
                 // Hero Acoustic Console — pure offline-first telemetry
                 item {
                     HeroAcousticConsole(
@@ -969,6 +997,212 @@ private fun FloatingStudioDock(
             }
         }
     }
+}
+
+@Composable
+private fun UpdateStatusCard(
+    updateState: UpdateUiState,
+    onStartUpdate: (UpdateManifest) -> Unit,
+    onInstallReadyUpdate: (UpdateManifest, File) -> Unit,
+    onRequestInstallPermission: () -> Unit,
+    onDismissUpdate: () -> Unit
+) {
+    val palette = SoHopTheme.palette
+    val accent = when (updateState) {
+        is UpdateUiState.Error -> palette.accentRecord
+        is UpdateUiState.NeedsInstallPermission -> palette.warningText
+        else -> palette.brand
+    }
+    SpecularCard(
+        accentBorderColor = accent.copy(alpha = 0.55f),
+        containerTopColor = when (updateState) {
+            is UpdateUiState.Error -> palette.accentContainer
+            is UpdateUiState.NeedsInstallPermission -> palette.warningContainer
+            else -> palette.brandContainer
+        },
+        containerBottomColor = palette.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(DesignTokens.Grid2),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.SystemUpdate,
+                    contentDescription = null,
+                    tint = when (updateState) {
+                        is UpdateUiState.Error -> palette.accentText
+                        is UpdateUiState.NeedsInstallPermission -> palette.warningText
+                        else -> palette.brandText
+                    },
+                    modifier = Modifier.size(19.dp)
+                )
+                Text(
+                    text = when (updateState) {
+                        is UpdateUiState.Available -> "Có bản cập nhật mới v${updateState.manifest.versionName}"
+                        is UpdateUiState.Downloading -> "Đang tải bản v${updateState.manifest.versionName}"
+                        is UpdateUiState.Verifying -> "Đang xác thực SHA-256..."
+                        is UpdateUiState.NeedsInstallPermission -> "Cần cấp quyền cài đặt"
+                        is UpdateUiState.ReadyToInstall -> "Sẵn sàng cài bản v${updateState.manifest.versionName}"
+                        is UpdateUiState.Error -> "Cập nhật chưa thành công"
+                        else -> "Cập nhật ứng dụng"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            when (updateState) {
+                is UpdateUiState.Available -> {
+                    val m = updateState.manifest
+                    if (m.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = m.releaseNotes,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.inkSecondary,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (m.sizeBytes > 0L) {
+                        Text(
+                            text = "Dung lượng khoảng ${formatSizeMb(m.sizeBytes)} · Tải qua Cloudflare R2.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.inkSecondary
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LiquidGlassCapsuleButton(
+                            label = "Để sau",
+                            onClick = onDismissUpdate,
+                            modifier = Modifier.weight(0.85f)
+                        )
+                        LiquidGlassCapsuleButton(
+                            label = "Cập nhật ngay",
+                            icon = Icons.Outlined.Download,
+                            luminousFillColor = palette.brand,
+                            contentColor = palette.onBrand,
+                            onClick = { onStartUpdate(m) },
+                            modifier = Modifier.weight(1.25f)
+                        )
+                    }
+                }
+                is UpdateUiState.Downloading -> {
+                    val total = updateState.totalBytes.coerceAtLeast(1L)
+                    val ratio = if (updateState.totalBytes > 0L) {
+                        (updateState.downloadedBytes.toFloat() / total.toFloat()).coerceIn(0.02f, 1f)
+                    } else {
+                        0.05f
+                    }
+                    val pct = if (updateState.totalBytes > 0L) (ratio * 100).toInt().coerceIn(0, 100) else 0
+                    val progressLabel = if (updateState.totalBytes > 0L) {
+                        "${formatSizeMb(updateState.downloadedBytes)} / ${formatSizeMb(updateState.totalBytes)} · $pct%"
+                    } else {
+                        "Đã tải ${formatSizeMb(updateState.downloadedBytes)}"
+                    }
+                    Text(
+                        text = progressLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.brandText
+                    )
+                    LinearProgressIndicator(
+                        progress = { ratio },
+                        color = palette.brand,
+                        trackColor = palette.surfaceSubtle,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(DesignTokens.RadiusPill))
+                    )
+                }
+                is UpdateUiState.Verifying -> {
+                    Text(
+                        text = "Đang đối chiếu dung lượng và mã băm SHA-256 trước khi cài...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.inkSecondary
+                    )
+                    LinearProgressIndicator(
+                        color = palette.brand,
+                        trackColor = palette.surfaceSubtle,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(DesignTokens.RadiusPill))
+                    )
+                }
+                is UpdateUiState.NeedsInstallPermission -> {
+                    Text(
+                        text = "Bật \"Cho phép từ nguồn này\" cho Sổ Họp để cài bản cập nhật trực tiếp.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.ink
+                    )
+                    LiquidGlassCapsuleButton(
+                        label = "Cấp quyền & Cài đặt",
+                        luminousFillColor = palette.brand,
+                        contentColor = palette.onBrand,
+                        onClick = onRequestInstallPermission,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                is UpdateUiState.ReadyToInstall -> {
+                    Text(
+                        text = "Đã tải và xác thực SHA-256 thành công. Nhấn để cập nhật không mất dữ liệu.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.inkSecondary
+                    )
+                    LiquidGlassCapsuleButton(
+                        label = "Cài đặt ngay",
+                        luminousFillColor = palette.brand,
+                        contentColor = palette.onBrand,
+                        onClick = { onInstallReadyUpdate(updateState.manifest, updateState.apkFile) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                is UpdateUiState.Error -> {
+                    Text(
+                        text = updateState.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.accentText
+                    )
+                    val m = updateState.manifest
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LiquidGlassCapsuleButton(
+                            label = "Đóng",
+                            onClick = onDismissUpdate,
+                            modifier = Modifier.weight(0.85f)
+                        )
+                        if (m != null) {
+                            LiquidGlassCapsuleButton(
+                                label = "Thử lại",
+                                luminousFillColor = palette.brand,
+                                contentColor = palette.onBrand,
+                                onClick = { onStartUpdate(m) },
+                                modifier = Modifier.weight(1.15f)
+                            )
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+}
+
+private fun formatSizeMb(bytes: Long): String {
+    val mb = bytes.coerceAtLeast(0L) / (1024.0 * 1024.0)
+    return String.format(Locale("vi", "VN"), "%.1f MB", mb)
 }
 
 private fun formatCompactDuration(totalMs: Long): String {

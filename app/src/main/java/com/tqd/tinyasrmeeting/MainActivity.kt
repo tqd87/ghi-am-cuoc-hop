@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.navigation.compose.NavHost
@@ -37,6 +38,8 @@ import com.tqd.tinyasrmeeting.data.export.DocxExporter
 import com.tqd.tinyasrmeeting.data.export.TranscriptMarkdownFormatter
 import com.tqd.tinyasrmeeting.data.llm.MeetingRewriteInput
 import com.tqd.tinyasrmeeting.data.llm.RewriteResult
+import com.tqd.tinyasrmeeting.data.update.UpdateManifest
+import com.tqd.tinyasrmeeting.data.update.UpdateUiState
 import com.tqd.tinyasrmeeting.service.RecordingForegroundService
 import com.tqd.tinyasrmeeting.ui.screens.HomeMeetingsScreen
 import com.tqd.tinyasrmeeting.ui.screens.MeetingDetailScreen
@@ -67,9 +70,47 @@ class MainActivity : ComponentActivity() {
             val allDocs by dao.observeAllDocuments().collectAsState(initial = emptyList())
             val docsByMeeting = remember(allDocs) { allDocs.groupBy { it.meetingId } }
             val recordingState by RecordingForegroundService.state.collectAsState()
+            val updateState by app.updateManager.state.collectAsState()
             val navController = rememberNavController()
             val scope = rememberCoroutineScope()
             val segmentsJson = remember { Json { ignoreUnknownKeys = true } }
+            var lastAutoLaunchedApkPath by rememberSaveable { mutableStateOf<String?>(null) }
+
+            fun triggerApkInstall(manifest: UpdateManifest, apkFile: File) {
+                if (!packageManager.canRequestPackageInstalls()) {
+                    app.updateManager.markNeedsInstallPermission(manifest, apkFile)
+                    runCatching {
+                        startActivity(app.updateManager.buildUnknownSourcesSettingsIntent(this@MainActivity))
+                    }.onFailure {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Hãy bật quyền Cài đặt ứng dụng không xác định cho Sổ Họp trong Cài đặt hệ thống.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    return
+                }
+                lastAutoLaunchedApkPath = apkFile.absolutePath
+                runCatching {
+                    startActivity(app.updateManager.buildInstallIntent(this@MainActivity, apkFile))
+                }.onFailure { err ->
+                    app.updateManager.markError(
+                        err.message ?: "Không thể mở trình cài đặt APK.",
+                        manifest
+                    )
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                app.updateManager.checkForUpdate(silent = true)
+            }
+
+            LaunchedEffect(updateState) {
+                val ready = updateState as? UpdateUiState.ReadyToInstall ?: return@LaunchedEffect
+                if (lastAutoLaunchedApkPath != ready.apkFile.absolutePath) {
+                    triggerApkInstall(ready.manifest, ready.apkFile)
+                }
+            }
 
             var pendingRecordContext by remember { mutableStateOf<Triple<String, String, String>?>(null) }
             var pendingImportContext by remember { mutableStateOf<Triple<String, String, String>?>(null) }
@@ -167,6 +208,25 @@ class MainActivity : ComponentActivity() {
                             docsByMeeting = docsByMeeting,
                             recordingState = recordingState,
                             apiSettings = settings,
+                            updateState = updateState,
+                            onStartUpdate = { manifest ->
+                                lastAutoLaunchedApkPath = null
+                                scope.launch { app.updateManager.downloadUpdate(manifest, cacheDir) }
+                            },
+                            onInstallReadyUpdate = { manifest, apkFile ->
+                                triggerApkInstall(manifest, apkFile)
+                            },
+                            onRequestInstallPermission = {
+                                val needs = updateState as? UpdateUiState.NeedsInstallPermission
+                                if (needs != null) {
+                                    triggerApkInstall(needs.manifest, needs.apkFile)
+                                } else {
+                                    runCatching {
+                                        startActivity(app.updateManager.buildUnknownSourcesSettingsIntent(this@MainActivity))
+                                    }
+                                }
+                            },
+                            onDismissUpdate = { app.updateManager.dismiss() },
                             onStartRecording = { title, participants, terms ->
                                 val perms = buildList {
                                     if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -371,11 +431,41 @@ class MainActivity : ComponentActivity() {
                             onSaveThemeMode = { app.settingsStore.saveThemeMode(it) },
                             onSaveGlassStyle = { app.settingsStore.saveGlassStyle(it) },
                             onSaveDeleteAudio = { app.settingsStore.saveDeleteAudio(it) },
-                            onTestConnection = { draft -> app.documentRewriter.testConnection(draft) }
+                            onTestConnection = { draft -> app.documentRewriter.testConnection(draft) },
+                            updateState = updateState,
+                            onCheckUpdate = {
+                                scope.launch { app.updateManager.checkForUpdate(silent = false) }
+                            },
+                            onStartUpdate = { manifest ->
+                                lastAutoLaunchedApkPath = null
+                                scope.launch { app.updateManager.downloadUpdate(manifest, cacheDir) }
+                            },
+                            onInstallReadyUpdate = { manifest, apkFile ->
+                                triggerApkInstall(manifest, apkFile)
+                            },
+                            onRequestInstallPermission = {
+                                val needs = updateState as? UpdateUiState.NeedsInstallPermission
+                                if (needs != null) {
+                                    triggerApkInstall(needs.manifest, needs.apkFile)
+                                } else {
+                                    runCatching {
+                                        startActivity(app.updateManager.buildUnknownSourcesSettingsIntent(this@MainActivity))
+                                    }
+                                }
+                            }
                         )
                     }
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val app = application as SoHopApp
+        val needs = app.updateManager.state.value as? UpdateUiState.NeedsInstallPermission ?: return
+        if (packageManager.canRequestPackageInstalls()) {
+            app.updateManager.markReadyToInstall(needs.manifest, needs.apkFile)
         }
     }
 
