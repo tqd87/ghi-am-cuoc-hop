@@ -56,9 +56,13 @@ object DocxExporter {
         return sb.toString()
     }
 
-    private fun runXml(span: MdSpan, forceBold: Boolean = false, sizeHalfPt: Int? = null, colorHex: String? = null): String {
+    private fun runXml(span: MdSpan, forceBold: Boolean = false, sizeHalfPt: Int? = null, colorHex: String? = null, italic: Boolean = false): String {
         val rPr = StringBuilder()
+        if (span.code) {
+            rPr.append("<w:rFonts w:ascii=\"Courier New\" w:hAnsi=\"Courier New\" w:cs=\"Courier New\"/>")
+        }
         if (span.bold || forceBold) rPr.append("<w:b/>")
+        if (italic) rPr.append("<w:i/>")
         if (sizeHalfPt != null) {
             rPr.append("<w:sz w:val=\"").append(sizeHalfPt).append("\"/>")
             rPr.append("<w:szCs w:val=\"").append(sizeHalfPt).append("\"/>")
@@ -119,6 +123,58 @@ object DocxExporter {
                         body.append(runXml(s))
                     }
                     body.append("</w:p>\n")
+                }
+                is MdBlock.Quote -> {
+                    body.append(
+                        "<w:p><w:pPr>" +
+                            "<w:pBdr><w:left w:val=\"single\" w:sz=\"18\" w:space=\"10\" w:color=\"87510C\"/></w:pBdr>" +
+                            "<w:ind w:left=\"300\"/>" +
+                            "<w:spacing w:before=\"60\" w:after=\"100\" w:line=\"276\" w:lineRule=\"auto\"/>" +
+                            "</w:pPr>"
+                    )
+                    for (s in block.spans) {
+                        body.append(runXml(s, colorHex = "4A4640", italic = true))
+                    }
+                    body.append("</w:p>\n")
+                }
+                is MdBlock.Table -> {
+                    body.append(
+                        "<w:tbl><w:tblPr>" +
+                            "<w:tblW w:w=\"0\" w:type=\"auto\"/>" +
+                            "<w:tblBorders>" +
+                            "<w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"D6D1C7\"/>" +
+                            "<w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"D6D1C7\"/>" +
+                            "<w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"D6D1C7\"/>" +
+                            "<w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"D6D1C7\"/>" +
+                            "<w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"D6D1C7\"/>" +
+                            "<w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"D6D1C7\"/>" +
+                            "</w:tblBorders>" +
+                            "</w:tblPr>"
+                    )
+                    body.append("<w:tr>")
+                    for (cell in block.headers) {
+                        body.append(
+                            "<w:tc><w:tcPr><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"F2EFE8\"/></w:tcPr>" +
+                                "<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"60\"/></w:pPr>"
+                        )
+                        for (s in cell) {
+                            body.append(runXml(s, forceBold = true, sizeHalfPt = 20))
+                        }
+                        body.append("</w:p></w:tc>")
+                    }
+                    body.append("</w:tr>\n")
+                    for (row in block.rows) {
+                        body.append("<w:tr>")
+                        for (cell in row) {
+                            body.append("<w:tc><w:p><w:pPr><w:spacing w:before=\"40\" w:after=\"40\"/></w:pPr>")
+                            for (s in cell) {
+                                body.append(runXml(s, sizeHalfPt = 20))
+                            }
+                            body.append("</w:p></w:tc>")
+                        }
+                        body.append("</w:tr>\n")
+                    }
+                    body.append("</w:tbl>\n<w:p><w:pPr><w:spacing w:after=\"80\"/></w:pPr></w:p>\n")
                 }
                 is MdBlock.Paragraph -> {
                     body.append("<w:p><w:pPr><w:spacing w:after=\"120\" w:line=\"276\" w:lineRule=\"auto\"/></w:pPr>")

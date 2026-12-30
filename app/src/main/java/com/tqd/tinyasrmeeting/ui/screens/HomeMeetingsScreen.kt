@@ -1088,7 +1088,9 @@ private fun FloatingStudioDock(
                             Text(
                                 text = "Nhập tệp",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = palette.ink
+                                color = palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1129,7 +1131,9 @@ private fun FloatingStudioDock(
                             Text(
                                 text = "Ghi âm",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = palette.onAccent
+                                color = palette.onAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

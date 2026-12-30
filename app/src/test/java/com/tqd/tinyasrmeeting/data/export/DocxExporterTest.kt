@@ -77,6 +77,39 @@ class DocxExporterTest {
     }
 
     @Test
+    fun exportsQuotesTablesAndInlineCodeAsValidOoxml() {
+        val richMd = """
+            # BÁO CÁO KỸ THUẬT
+            > Kiểm tra **độ trễ < 2s** với `tinyasr`.
+
+            | Mục tiêu | Kết quả & Ghi chú |
+            | --- | --- |
+            | `vi.tzf` | Đạt chuẩn |
+        """.trimIndent()
+        val bytes = DocxExporter.exportToBytes("Báo cáo kỹ thuật", richMd)
+        val entries = mutableMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                entries[entry.name] = zis.readBytes()
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+        val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(entries["word/document.xml"]!!))
+        assertTrue(doc.documentElement != null)
+        val xml = String(entries["word/document.xml"]!!, Charsets.UTF_8)
+        assertTrue(xml.contains("87510C"))
+        assertTrue(xml.contains("Courier New"))
+        assertTrue(xml.contains("<w:tbl>"))
+        assertTrue(xml.contains("<w:tc>"))
+        assertTrue(xml.contains("độ trễ &lt; 2s"))
+        assertTrue(xml.contains("Kết quả &amp; Ghi chú"))
+        assertTrue(xml.contains("Đạt chuẩn"))
+    }
+
+    @Test
     fun safeFileBaseNameStripsVietnameseDiacritics() {
         assertEquals(
             "hop-chot-tien-do-crm-q2-bien-ban-hop",
