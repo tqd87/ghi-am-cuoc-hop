@@ -46,7 +46,7 @@ data class ApiSettings(
     val model: String = ApiSettingsStore.DEFAULT_MODEL,
     val apiKey: String = "",
     val configuredProviderIds: Set<String> = emptySet(),
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.DARK,
     val deleteAudioAfterTranscribe: Boolean = false
 )
 
@@ -96,8 +96,8 @@ class ApiSettingsStore(context: Context) {
         val baseUrl = rawBaseUrl.ifBlank { preset.baseUrl }
         val model = prefs.getString(KEY_MODEL, null).orEmpty().ifBlank { preset.defaultModel }
         val apiKey = loadKeyForProvider(providerId)
-        val themeRaw = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
-        val themeMode = runCatching { ThemeMode.valueOf(themeRaw) }.getOrDefault(ThemeMode.SYSTEM)
+        val themeRaw = prefs.getString(KEY_THEME_MODE, ThemeMode.DARK.name) ?: ThemeMode.DARK.name
+        val themeMode = runCatching { ThemeMode.valueOf(themeRaw) }.getOrDefault(ThemeMode.DARK)
         val deleteAudio = prefs.getBoolean(KEY_DELETE_AUDIO, false)
         return ApiSettings(
             providerId = providerId,
@@ -376,9 +376,11 @@ class ApiSettingsStore(context: Context) {
         fun isConfigured(settings: ApiSettings): Boolean {
             val url = settings.baseUrl.trim().toHttpUrlOrNull() ?: return false
             if (settings.model.isBlank()) return false
+            val isPublic = OpenAiCompatibleRewriter.isPublicHost(url)
+            if (!url.isHttps && isPublic) return false
             val preset = presetById(settings.providerId)
             return if (preset?.isCustom == true) {
-                !OpenAiCompatibleRewriter.isPublicHost(url) || settings.apiKey.isNotBlank()
+                !isPublic || settings.apiKey.isNotBlank()
             } else {
                 settings.apiKey.isNotBlank()
             }

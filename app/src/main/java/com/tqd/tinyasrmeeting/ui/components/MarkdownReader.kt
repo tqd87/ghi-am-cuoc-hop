@@ -1,6 +1,8 @@
 package com.tqd.tinyasrmeeting.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,6 +23,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.tqd.tinyasrmeeting.data.export.MarkdownAst
 import com.tqd.tinyasrmeeting.data.export.MdBlock
 import com.tqd.tinyasrmeeting.data.export.MdSpan
@@ -27,7 +31,10 @@ import com.tqd.tinyasrmeeting.ui.theme.DesignTokens
 import com.tqd.tinyasrmeeting.ui.theme.SoHopTheme
 
 /**
- * Editorial flush-left Vietnamese Markdown reader styled with Swiss typography rules.
+ * Editorial flush-left Vietnamese Markdown reader tuned for Obsidian / Warm Stone Studio:
+ * - H1 crisp bold display heading
+ * - H2 vertical 3dp brand accent bar + hairline divider
+ * - Teal bullet glyphs & emerald task checkboxes
  */
 @Composable
 fun MarkdownReader(
@@ -44,23 +51,48 @@ fun MarkdownReader(
         for (block in blocks) {
             when (block) {
                 is MdBlock.Heading -> {
-                    val style = when (block.level) {
-                        1 -> MaterialTheme.typography.headlineSmall
-                        2 -> MaterialTheme.typography.titleMedium
-                        else -> MaterialTheme.typography.labelLarge
-                    }
-                    if (block.level == 2) {
-                        Spacer(Modifier.height(DesignTokens.GridHalf))
-                    }
-                    Text(
-                        text = buildSpanText(block.spans, defaultBold = true),
-                        style = style,
-                        color = palette.ink,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (block.level == 2) {
-                        HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
+                    when (block.level) {
+                        1 -> {
+                            Text(
+                                text = buildSpanText(block.spans, defaultBold = true),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = palette.ink,
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        2 -> {
+                            Spacer(Modifier.height(DesignTokens.GridHalf))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height(18.dp)
+                                        .background(palette.brand, RoundedCornerShape(DesignTokens.RadiusPill))
+                                )
+                                Text(
+                                    text = buildSpanText(block.spans, defaultBold = true),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.ink,
+                                    textAlign = TextAlign.Start,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairlineStrong)
+                        }
+                        else -> {
+                            Text(
+                                text = buildSpanText(block.spans, defaultBold = true),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.brandText,
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
                 is MdBlock.BulletItem -> {
@@ -69,11 +101,11 @@ fun MarkdownReader(
                         verticalAlignment = Alignment.Top
                     ) {
                         Text(
-                            text = "•",
-                            style = MaterialTheme.typography.bodyLarge,
+                            text = "▪",
+                            style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
-                            color = palette.ink,
-                            modifier = Modifier.padding(end = DesignTokens.Grid1)
+                            color = palette.brandText,
+                            modifier = Modifier.padding(end = DesignTokens.Grid1, top = 2.dp)
                         )
                         Text(
                             text = buildSpanText(block.spans),
@@ -91,10 +123,9 @@ fun MarkdownReader(
                     ) {
                         Text(
                             text = block.marker,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.ink,
-                            modifier = Modifier.padding(end = DesignTokens.Grid1)
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.inkSecondary,
+                            modifier = Modifier.padding(end = DesignTokens.Grid1, top = 2.dp)
                         )
                         Text(
                             text = buildSpanText(block.spans),
@@ -113,7 +144,7 @@ fun MarkdownReader(
                         Text(
                             text = if (block.checked) "☑" else "☐",
                             style = MaterialTheme.typography.bodyLarge,
-                            color = if (block.checked) palette.successText else palette.ink,
+                            color = if (block.checked) palette.successText else palette.brandText,
                             modifier = Modifier.width(DesignTokens.Grid3)
                         )
                         Text(
@@ -137,7 +168,7 @@ fun MarkdownReader(
                 MdBlock.Rule -> {
                     HorizontalDivider(
                         thickness = DesignTokens.Hairline,
-                        color = palette.hairline,
+                        color = palette.hairlineStrong,
                         modifier = Modifier.padding(vertical = DesignTokens.Grid1)
                     )
                 }

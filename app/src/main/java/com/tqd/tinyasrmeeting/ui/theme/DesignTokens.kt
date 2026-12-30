@@ -4,15 +4,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * Modern Mobile SaaS design tokens grounded in Qiaomu UI Learn
- * (`Bento Grid`, `Toggle Group`, `Badge/Chip/Pill`, `Tabs`, calm `Minimalism`,
- * referencing `Approva`, `Loomwork`, `Prism`, and `Capsule`).
+ * Obsidian Acoustic Studio design tokens synthesized from the top 5 Qiaomu UI Learn
+ * references quantitatively filtered by `gemini-decisions`:
+ * - Kestrel — Voice (7.48/9): deep obsidian stage, specular hairline dock, warm under-glow, ivory CTA
+ * - Overdrive Audio (7.20/9): precision segmented level meters & restrained monospace telemetry
+ * - Windlass Studio (7.04/9): symmetric centerline pill-dot waveform & coral REC pulse
+ * - Vaultic (6.93/9): L-shaped viewfinder corner brackets, signal teal badges, warm stone light mode
+ * - Almanac (6.84/9): carbon-obsidian layered surfaces, warm-ivory hairlines, micro-bar signatures
  *
- * - 8dp spacing grid (12dp bento gutter, 16dp card padding)
- * - Soft rounded SaaS geometry (16dp cards, 12dp controls, pill badges)
- * - Indigo primary brand action + Rose crimson reserved for live recording
- * - Subtle stepped elevation paired with soft slate borders
- * - >= 4.5:1 WCAG AA contrast for all foreground/background pairs (verified by unit test)
+ * All foreground/background pairs are verified WCAG AA (>= 4.5:1) by DesignTokensContrastTest.
  */
 object DesignTokens {
     val GridHalf = 4.dp
@@ -24,82 +24,118 @@ object DesignTokens {
     val MinTouchTarget = 48.dp
     val Hairline = 1.dp
 
-    val RadiusCard = 16.dp
+    val RadiusCard = 18.dp
     val RadiusControl = 12.dp
     val RadiusChip = 8.dp
+    val RadiusDock = 24.dp
     val RadiusPill = 999.dp
 
-    val ElevationCard = 1.dp
-    val ElevationDock = 8.dp
-
-    const val BRAND_INDIGO_HEX = 0xFF4F46E5L
-    const val RECORD_ROSE_HEX = 0xFFE11D48L
+    const val BRAND_TEAL_DARK_HEX = 0xFF38D9B9L
+    const val BRAND_TEAL_LIGHT_HEX = 0xFF0D7A6EL
+    const val RECORD_CORAL_DARK_HEX = 0xFFD4363CL
+    const val RECORD_CORAL_LIGHT_HEX = 0xFFC83E32L
 
     data class Palette(
+        val isDark: Boolean,
         val canvas: Color,
         val surface: Color,
+        val surfaceTop: Color,
         val surfaceSubtle: Color,
+        val surfaceDock: Color,
+        val specularBorder: Color,
+        val hairline: Color,
+        val hairlineStrong: Color,
+        val glowBrand: Color,
+        val glowWarm: Color,
         val brand: Color,
         val onBrand: Color,
         val brandContainer: Color,
         val brandText: Color,
+        val champagne: Color,
+        val champagneContainer: Color,
+        val ctaPrimary: Color,
+        val onCtaPrimary: Color,
         val ink: Color,
         val inkSecondary: Color,
-        val hairline: Color,
+        val inkTertiary: Color,
+        val onInk: Color,
         val accentRecord: Color,
         val accentText: Color,
         val accentContainer: Color,
+        val onAccent: Color,
         val successText: Color,
         val successContainer: Color,
         val warningText: Color,
-        val warningContainer: Color,
-        val onAccent: Color,
-        val onInk: Color
+        val warningContainer: Color
     )
 
-    // Light Slate + Indigo SaaS Workspace
-    val Light = Palette(
-        canvas = Color(0xFFF6F7FB),
-        surface = Color(0xFFFFFFFF),
-        surfaceSubtle = Color(0xFFEEF1F7),
-        brand = Color(BRAND_INDIGO_HEX),
-        onBrand = Color(0xFFFFFFFF),
-        brandContainer = Color(0xFFEEF2FF),
-        brandText = Color(0xFF3730A3),
-        ink = Color(0xFF0F172A),
-        inkSecondary = Color(0xFF475569),
-        hairline = Color(0xFFE2E8F0),
-        accentRecord = Color(RECORD_ROSE_HEX),
-        accentText = Color(0xFFBE123C),
-        accentContainer = Color(0xFFFFF1F2),
-        successText = Color(0xFF047857),
-        successContainer = Color(0xFFECFDF5),
-        warningText = Color(0xFF9A3412),
-        warningContainer = Color(0xFFFFFBEB),
-        onAccent = Color(0xFFFFFFFF),
-        onInk = Color(0xFFFFFFFF)
-    )
-
-    // Dark Midnight Slate + Indigo SaaS Workspace
+    // Obsidian Acoustic Studio (Dark — Default)
     val Dark = Palette(
-        canvas = Color(0xFF0B0F19),
-        surface = Color(0xFF131A2A),
-        surfaceSubtle = Color(0xFF1C2538),
-        brand = Color(BRAND_INDIGO_HEX),
-        onBrand = Color(0xFFFFFFFF),
-        brandContainer = Color(0xFF1E1B4B),
-        brandText = Color(0xFFA5B4FC),
-        ink = Color(0xFFF8FAFC),
-        inkSecondary = Color(0xFF94A3B8),
-        hairline = Color(0xFF253047),
-        accentRecord = Color(RECORD_ROSE_HEX),
-        accentText = Color(0xFFFDA4AF),
-        accentContainer = Color(0xFF3B101D),
-        successText = Color(0xFF34D399),
-        successContainer = Color(0xFF0B2921),
-        warningText = Color(0xFFFBBF24),
-        warningContainer = Color(0xFF2D210B),
+        isDark = true,
+        canvas = Color(0xFF0B0A0C),
+        surface = Color(0xFF141316),
+        surfaceTop = Color(0xFF1A181D),
+        surfaceSubtle = Color(0xFF1D1B21),
+        surfaceDock = Color(0xFF18161C),
+        specularBorder = Color(0x24F4F1EC),
+        hairline = Color(0x14F4F1EC),
+        hairlineStrong = Color(0x24F4F1EC),
+        glowBrand = Color(0x2638D9B9),
+        glowWarm = Color(0x2EE4AD62),
+        brand = Color(BRAND_TEAL_DARK_HEX),
+        onBrand = Color(0xFF071A16),
+        brandContainer = Color(0xFF0F2924),
+        brandText = Color(0xFF5EEAD4),
+        champagne = Color(0xFFE4AD62),
+        champagneContainer = Color(0xFF292014),
+        ctaPrimary = Color(0xFFF4F1EC),
+        onCtaPrimary = Color(0xFF111013),
+        ink = Color(0xFFF4F1EC),
+        inkSecondary = Color(0xFFA6A09B),
+        inkTertiary = Color(0xFF7D7772),
+        onInk = Color(0xFF0B0A0C),
+        accentRecord = Color(RECORD_CORAL_DARK_HEX),
+        accentText = Color(0xFFFF8A8E),
+        accentContainer = Color(0xFF331215),
         onAccent = Color(0xFFFFFFFF),
-        onInk = Color(0xFF0F172A)
+        successText = Color(0xFF4ADE9B),
+        successContainer = Color(0xFF0D281D),
+        warningText = Color(0xFFF2B866),
+        warningContainer = Color(0xFF2B1F0F)
+    )
+
+    // Warm Stone Studio (Light — Vaultic + Windlass)
+    val Light = Palette(
+        isDark = false,
+        canvas = Color(0xFFF2EFE8),
+        surface = Color(0xFFFCFBF8),
+        surfaceTop = Color(0xFFFFFFFF),
+        surfaceSubtle = Color(0xFFE8E3D8),
+        surfaceDock = Color(0xFFFAF8F4),
+        specularBorder = Color(0xFFFFFFFF),
+        hairline = Color(0x1A161513),
+        hairlineStrong = Color(0x29161513),
+        glowBrand = Color(0x1A0D7A6E),
+        glowWarm = Color(0x1F87510C),
+        brand = Color(BRAND_TEAL_LIGHT_HEX),
+        onBrand = Color(0xFFFFFFFF),
+        brandContainer = Color(0xFFDFF1EC),
+        brandText = Color(0xFF095C53),
+        champagne = Color(0xFF87510C),
+        champagneContainer = Color(0xFFF6ECD9),
+        ctaPrimary = Color(0xFF161513),
+        onCtaPrimary = Color(0xFFFCFBF8),
+        ink = Color(0xFF161513),
+        inkSecondary = Color(0xFF57524A),
+        inkTertiary = Color(0xFF787168),
+        onInk = Color(0xFFFCFBF8),
+        accentRecord = Color(RECORD_CORAL_LIGHT_HEX),
+        accentText = Color(0xFFA8291E),
+        accentContainer = Color(0xFFFDECE9),
+        onAccent = Color(0xFFFFFFFF),
+        successText = Color(0xFF0B6B51),
+        successContainer = Color(0xFFE1F4EC),
+        warningText = Color(0xFF8C5311),
+        warningContainer = Color(0xFFFBF0DC)
     )
 }

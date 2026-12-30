@@ -1,5 +1,8 @@
 package com.tqd.tinyasrmeeting.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -8,35 +11,46 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.tqd.tinyasrmeeting.data.llm.ThemeMode
 
-val LocalSoHopPalette = staticCompositionLocalOf { DesignTokens.Light }
+val LocalSoHopPalette = staticCompositionLocalOf { DesignTokens.Dark }
 
 private val SoHopTypography = Typography(
+    displayMedium = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 34.sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.8).sp
+    ),
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.5).sp
+        fontSize = 26.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.6).sp
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.25).sp
+        fontSize = 19.sp,
+        lineHeight = 24.sp,
+        letterSpacing = (-0.3).sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
-        lineHeight = 22.sp
+        lineHeight = 22.sp,
+        letterSpacing = (-0.15).sp
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -68,7 +82,7 @@ private val SoHopTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.3.sp
+        letterSpacing = 0.6.sp
     )
 )
 
@@ -79,9 +93,15 @@ object SoHopTheme {
         get() = LocalSoHopPalette.current
 }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @Composable
 fun SoHopAppTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    themeMode: ThemeMode = ThemeMode.DARK,
     content: @Composable () -> Unit
 ) {
     val useDark = when (themeMode) {
@@ -90,6 +110,16 @@ fun SoHopAppTheme(
         ThemeMode.DARK -> true
     }
     val palette = if (useDark) DesignTokens.Dark else DesignTokens.Light
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !useDark
+            controller.isAppearanceLightNavigationBars = !useDark
+        }
+    }
+
     val colorScheme = if (useDark) {
         darkColorScheme(
             primary = palette.brand,
@@ -104,7 +134,7 @@ fun SoHopAppTheme(
             onSurface = palette.ink,
             surfaceVariant = palette.surfaceSubtle,
             onSurfaceVariant = palette.inkSecondary,
-            outline = palette.hairline,
+            outline = palette.hairlineStrong,
             error = palette.accentText
         )
     } else {
@@ -121,7 +151,7 @@ fun SoHopAppTheme(
             onSurface = palette.ink,
             surfaceVariant = palette.surfaceSubtle,
             onSurfaceVariant = palette.inkSecondary,
-            outline = palette.hairline,
+            outline = palette.hairlineStrong,
             error = palette.accentText
         )
     }

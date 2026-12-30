@@ -3,7 +3,6 @@ package com.tqd.tinyasrmeeting.ui.screens
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,12 +20,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -38,10 +37,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,20 +55,28 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tqd.tinyasrmeeting.data.llm.ApiSettings
 import com.tqd.tinyasrmeeting.data.llm.ApiSettingsStore
 import com.tqd.tinyasrmeeting.data.llm.LlmPreset
 import com.tqd.tinyasrmeeting.data.llm.ThemeMode
+import com.tqd.tinyasrmeeting.ui.components.HairlineIconButton
+import com.tqd.tinyasrmeeting.ui.components.PulsingBeacon
+import com.tqd.tinyasrmeeting.ui.components.SpecularCard
+import com.tqd.tinyasrmeeting.ui.components.StudioBackdrop
+import com.tqd.tinyasrmeeting.ui.components.StudioSectionHeader
+import com.tqd.tinyasrmeeting.ui.components.StudioSegmentedControl
+import com.tqd.tinyasrmeeting.ui.components.StudioStepHeader
+import com.tqd.tinyasrmeeting.ui.components.StudioTextField
 import com.tqd.tinyasrmeeting.ui.theme.DesignTokens
 import com.tqd.tinyasrmeeting.ui.theme.SoHopTheme
 import kotlinx.coroutines.launch
 
 /**
- * Zero-friction SaaS Provider Setup Screen (Qiaomu UI Learn Bento Grid + Toggle Group + Pills):
+ * Zero-friction Obsidian AI Studio Setup Screen:
  * 1. Pick a pre-configured AI provider (defaults to OpenCode Go · deepseek-v4.1-flash-fast)
  * 2. Paste API Key (1 tap from clipboard)
  * 3. Tap "Lưu & Kiểm tra kết nối"
- * Advanced Base URL & custom Model ID stay tucked away unless "Máy chủ riêng" is chosen.
  */
 @Composable
 fun SettingsScreen(
@@ -102,15 +107,7 @@ fun SettingsScreen(
     var busy by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = palette.brand,
-        unfocusedBorderColor = palette.hairline,
-        focusedTextColor = palette.ink,
-        unfocusedTextColor = palette.ink,
-        focusedLabelColor = palette.brandText,
-        unfocusedLabelColor = palette.inkSecondary,
-        cursorColor = palette.brand
-    )
+    val themeOrder = remember { listOf(ThemeMode.DARK, ThemeMode.SYSTEM, ThemeMode.LIGHT) }
 
     fun selectPreset(preset: LlmPreset) {
         selectedProviderId = preset.id
@@ -120,6 +117,11 @@ fun SettingsScreen(
             model = preset.defaultModel
             advancedExpanded = false
         } else {
+            val matchesBuiltIn = ApiSettingsStore.PRESETS.any { !it.isCustom && it.baseUrl == baseUrl.trim().trimEnd('/') }
+            if (matchesBuiltIn) {
+                baseUrl = ""
+                model = ""
+            }
             advancedExpanded = true
         }
         apiKey = loadKeyForProvider(preset.id)
@@ -135,500 +137,431 @@ fun SettingsScreen(
         deleteAudioAfterTranscribe = deleteAudio
     )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.canvas)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        Surface(
-            color = palette.surface,
-            shadowElevation = DesignTokens.ElevationCard
+    StudioBackdrop(isRecording = false) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
+            // Top bar
             Column {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = DesignTokens.Grid1, vertical = DesignTokens.Grid1),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(DesignTokens.MinTouchTarget)
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Quay lại", tint = palette.ink)
-                    }
-                    Column {
+                    HairlineIconButton(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Quay lại",
+                        onClick = onBack
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Cài đặt AI & Ứng dụng",
+                            text = "Cài đặt AI Studio",
                             style = MaterialTheme.typography.headlineSmall,
                             color = palette.ink
                         )
                         Text(
-                            text = "Chọn hãng đã cấu hình sẵn rồi dán API Key",
+                            text = "Chọn hãng cấu hình sẵn · Chỉ dán API Key",
                             style = MaterialTheme.typography.labelMedium,
-                            color = palette.inkSecondary
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
             }
-        }
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(DesignTokens.Grid2),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)
-        ) {
-            // STEP 1: Pre-configured SaaS Provider Bento Grid
-            Surface(
-                color = palette.surface,
-                shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                border = BorderStroke(DesignTokens.Hairline, palette.hairline),
-                shadowElevation = DesignTokens.ElevationCard,
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(DesignTokens.Grid2),
+                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)
             ) {
-                Column(
-                    modifier = Modifier.padding(DesignTokens.Grid2),
-                    verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
-                ) {
-                    StepHeader(step = "1", title = "Chọn nhà cung cấp AI")
-                    val rows = ApiSettingsStore.PRESETS.chunked(2)
-                    for (row in rows) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
-                        ) {
-                            for (preset in row) {
-                                ProviderBentoCard(
-                                    preset = preset,
-                                    isSelected = preset.id == selectedProviderId,
-                                    hasSavedKey = configuredIds.contains(preset.id),
-                                    onClick = { selectPreset(preset) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (row.size == 1) {
-                                Spacer(Modifier.weight(1f))
+                // STEP 1: Provider Precision Grid
+                SpecularCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(DesignTokens.Grid2),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        StudioStepHeader(step = "1", title = "Chọn nhà cung cấp AI")
+                        val rows = ApiSettingsStore.PRESETS.chunked(2)
+                        for (row in rows) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                for (preset in row) {
+                                    ProviderStudioTile(
+                                        preset = preset,
+                                        isSelected = preset.id == selectedProviderId,
+                                        hasSavedKey = configuredIds.contains(preset.id),
+                                        onClick = { selectPreset(preset) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (row.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // STEP 2: Single API Key input + Paste + Save & Test
-            Surface(
-                color = palette.surface,
-                shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                border = BorderStroke(DesignTokens.Hairline, palette.hairline),
-                shadowElevation = DesignTokens.ElevationCard,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(DesignTokens.Grid2),
-                    verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
-                ) {
-                    StepHeader(step = "2", title = "Dán API Key (${selectedPreset.name})")
-
-                    OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it },
-                        label = { Text("API Key") },
-                        placeholder = { Text(selectedPreset.keyPlaceholder) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(DesignTokens.RadiusControl),
-                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        val clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
-                                        if (!clipText.isNullOrEmpty()) {
-                                            apiKey = clipText
-                                            statusMsg = null
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ContentPaste,
-                                        contentDescription = "Dán từ bộ nhớ tạm",
-                                        tint = palette.brandText
-                                    )
-                                }
-                                IconButton(onClick = { showKey = !showKey }) {
-                                    Icon(
-                                        imageVector = if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                        contentDescription = "Hiện hoặc ẩn khóa",
-                                        tint = palette.inkSecondary
-                                    )
-                                }
-                            }
-                        },
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // STEP 2: Single API Key input + Paste + Model chips + Save & Test
+                SpecularCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(DesignTokens.Grid2),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Lock,
-                            contentDescription = null,
-                            tint = palette.inkSecondary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = selectedPreset.keyHelpText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.inkSecondary
-                        )
-                    }
+                        StudioStepHeader(step = "2", title = "Dán API Key (${selectedPreset.name})")
 
-                    // Model quick chips (pre-selected, zero typing needed)
-                    if (selectedPreset.models.isNotEmpty()) {
-                        HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
-                        Text(
-                            text = "MODEL ĐANG DÙNG",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.inkSecondary
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
-                        ) {
-                            for (opt in selectedPreset.models) {
-                                val chosen = model == opt.id
-                                Box(
-                                    modifier = Modifier
-                                        .heightIn(min = DesignTokens.MinTouchTarget)
-                                        .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                                        .background(if (chosen) palette.brandContainer else palette.surfaceSubtle)
-                                        .border(
-                                            if (chosen) 1.5.dp else DesignTokens.Hairline,
-                                            if (chosen) palette.brand else palette.hairline,
-                                            RoundedCornerShape(DesignTokens.RadiusControl)
+                        StudioTextField(
+                            value = apiKey,
+                            onValueChange = { apiKey = it },
+                            placeholder = selectedPreset.keyPlaceholder,
+                            label = "API Key",
+                            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            val clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                                            if (!clipText.isNullOrEmpty()) {
+                                                apiKey = clipText
+                                                statusMsg = null
+                                            }
+                                        },
+                                        modifier = Modifier.size(DesignTokens.MinTouchTarget)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ContentPaste,
+                                            contentDescription = "Dán từ bộ nhớ tạm",
+                                            tint = palette.brandText,
+                                            modifier = Modifier.size(19.dp)
                                         )
-                                        .clickable { model = opt.id }
-                                        .padding(horizontal = DesignTokens.Grid1_5, vertical = DesignTokens.Grid1),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column {
-                                        Text(
-                                            text = opt.label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (chosen) palette.brandText else palette.ink
-                                        )
-                                        Text(
-                                            text = opt.note,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (chosen) palette.brandText else palette.inkSecondary
+                                    }
+                                    IconButton(
+                                        onClick = { showKey = !showKey },
+                                        modifier = Modifier.size(DesignTokens.MinTouchTarget)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = "Hiện hoặc ẩn khóa",
+                                            tint = palette.inkSecondary,
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
                                 }
                             }
-                        }
-                    }
+                        )
 
-                    statusMsg?.let { (ok, msg) ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    if (ok) palette.successContainer else palette.accentContainer,
-                                    RoundedCornerShape(DesignTokens.RadiusControl)
-                                )
-                                .padding(DesignTokens.Grid1_5)
-                        ) {
-                            Text(
-                                text = msg,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (ok) palette.successText else palette.accentText
-                            )
-                        }
-                    }
-
-                    // Primary Save & Test action
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = DesignTokens.MinTouchTarget)
-                            .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                            .background(palette.brand)
-                            .clickable(enabled = !busy) {
-                                val draft = buildDraft()
-                                val saveRes = onSave(draft)
-                                val saved = saveRes.getOrElse { err ->
-                                    statusMsg = false to (err.message ?: "Không thể lưu cấu hình.")
-                                    return@clickable
-                                }
-                                baseUrl = saved.baseUrl
-                                model = saved.model
-                                apiKey = saved.apiKey
-                                configuredIds = saved.configuredProviderIds
-                                busy = true
-                                statusMsg = null
-                                scope.launch {
-                                    val testRes = onTestConnection(saved)
-                                    busy = false
-                                    statusMsg = testRes.fold(
-                                        onSuccess = { true to "Đã lưu & $it" },
-                                        onFailure = { false to "Đã lưu nhưng lỗi kiểm tra: ${it.message ?: "Không kết nối được"}" }
-                                    )
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (busy) {
-                                CircularProgressIndicator(
-                                    color = palette.onBrand,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Text(
-                                text = if (busy) "Đang kiểm tra kết nối..." else "Lưu & Kiểm tra kết nối",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = palette.onBrand
-                            )
-                        }
-                    }
-
-                    // Secondary save without network call
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = DesignTokens.MinTouchTarget)
-                            .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                            .border(DesignTokens.Hairline, palette.hairline, RoundedCornerShape(DesignTokens.RadiusControl))
-                            .background(palette.surfaceSubtle)
-                            .clickable(enabled = !busy) {
-                                val draft = buildDraft()
-                                val saveRes = onSave(draft)
-                                saveRes.fold(
-                                    onSuccess = { saved ->
-                                        baseUrl = saved.baseUrl
-                                        model = saved.model
-                                        apiKey = saved.apiKey
-                                        configuredIds = saved.configuredProviderIds
-                                        statusMsg = true to "Đã lưu cấu hình ${selectedPreset.name} an toàn trên máy."
-                                    },
-                                    onFailure = { err ->
-                                        statusMsg = false to (err.message ?: "Không thể lưu cấu hình.")
-                                    }
-                                )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Chỉ lưu (không kiểm tra mạng)",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = palette.ink
-                        )
-                    }
-
-                    // Collapsed Advanced Endpoint accordion (auto-open for custom)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = DesignTokens.MinTouchTarget)
-                            .clickable { advancedExpanded = !advancedExpanded },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Tùy chỉnh nâng cao (Base URL & Model ID)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.inkSecondary
-                        )
-                        Icon(
-                            imageVector = if (advancedExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                            contentDescription = null,
-                            tint = palette.inkSecondary
-                        )
-                    }
-
-                    AnimatedVisibility(visible = advancedExpanded) {
-                        Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)) {
-                            OutlinedTextField(
-                                value = baseUrl,
-                                onValueChange = { baseUrl = it },
-                                label = { Text("Base URL (OpenAI-compatible)") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(DesignTokens.RadiusControl),
-                                colors = fieldColors,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = model,
-                                onValueChange = { model = it },
-                                label = { Text("Model ID") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(DesignTokens.RadiusControl),
-                                colors = fieldColors,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Âm thanh cuộc họp luôn ở lại trên máy. Chỉ văn bản gỡ băng được gửi lên ${selectedPreset.name} khi bạn bấm viết lại.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.inkSecondary
-                    )
-                }
-            }
-
-            // Appearance & Storage card
-            Surface(
-                color = palette.surface,
-                shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                border = BorderStroke(DesignTokens.Hairline, palette.hairline),
-                shadowElevation = DesignTokens.ElevationCard,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(DesignTokens.Grid2),
-                    verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
-                ) {
-                    Text(
-                        text = "GIAO DIỆN & LƯU TRỮ",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.inkSecondary
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(palette.surfaceSubtle, RoundedCornerShape(DesignTokens.RadiusControl))
-                            .padding(4.dp)
-                    ) {
-                        for (mode in ThemeMode.entries) {
-                            val selected = mode == themeMode
-                            Surface(
-                                color = if (selected) palette.surface else androidx.compose.ui.graphics.Color.Transparent,
-                                shape = RoundedCornerShape(DesignTokens.RadiusChip),
-                                shadowElevation = if (selected) DesignTokens.ElevationCard else 0.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = DesignTokens.MinTouchTarget)
-                                    .clip(RoundedCornerShape(DesignTokens.RadiusChip))
-                                    .clickable {
-                                        themeMode = mode
-                                        onSaveThemeMode(mode)
-                                    }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = mode.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) palette.brandText else palette.inkSecondary
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = DesignTokens.Grid2)
-                        ) {
-                            Text(
-                                text = "Tự xóa tệp ghi âm sau khi gỡ băng",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = palette.ink
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = null,
+                                tint = palette.inkSecondary,
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "Tiết kiệm khoảng 115 MB mỗi giờ họp. Giữ nguyên bản chữ.",
+                                text = selectedPreset.keyHelpText,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.inkSecondary
                             )
                         }
-                        Switch(
-                            checked = deleteAudio,
-                            onCheckedChange = {
-                                deleteAudio = it
-                                onSaveDeleteAudio(it)
+
+                        if (selectedPreset.models.isNotEmpty()) {
+                            HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairlineStrong)
+                            StudioSectionHeader(title = "MODEL ĐANG DÙNG")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                for (opt in selectedPreset.models) {
+                                    val chosen = model == opt.id
+                                    SpecularCard(
+                                        shape = RoundedCornerShape(DesignTokens.RadiusControl),
+                                        containerTopColor = if (chosen) palette.brandContainer else palette.surfaceSubtle,
+                                        containerBottomColor = if (chosen) palette.brandContainer.copy(alpha = 0.85f) else palette.surface,
+                                        accentBorderColor = if (chosen) palette.brand else palette.hairlineStrong,
+                                        borderWidth = if (chosen) 1.5.dp else DesignTokens.Hairline,
+                                        onClick = { model = opt.id },
+                                        modifier = Modifier
+                                            .heightIn(min = DesignTokens.MinTouchTarget)
+                                            .widthIn(min = DesignTokens.MinTouchTarget)
+                                    ) {
+                                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                            Text(
+                                                text = opt.label,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = if (chosen) palette.brandText else palette.ink
+                                            )
+                                            Text(
+                                                text = opt.note,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = if (chosen) palette.brandText else palette.inkSecondary
+                                            )
+                                        }
+                                    }
+                                }
                             }
+                        }
+
+                        statusMsg?.let { (ok, msg) ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (ok) palette.successContainer else palette.accentContainer,
+                                        RoundedCornerShape(DesignTokens.RadiusControl)
+                                    )
+                                    .border(
+                                        DesignTokens.Hairline,
+                                        if (ok) palette.successText.copy(alpha = 0.35f) else palette.accentRecord.copy(alpha = 0.45f),
+                                        RoundedCornerShape(DesignTokens.RadiusControl)
+                                    )
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (ok) palette.successText else palette.accentText
+                                )
+                            }
+                        }
+
+                        // Primary luminous CTA
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = DesignTokens.MinTouchTarget)
+                                .widthIn(min = DesignTokens.MinTouchTarget)
+                                .clip(RoundedCornerShape(DesignTokens.RadiusControl))
+                                .background(palette.brand)
+                                .clickable(enabled = !busy) {
+                                    val draft = buildDraft()
+                                    val saveRes = onSave(draft)
+                                    val saved = saveRes.getOrElse { err ->
+                                        statusMsg = false to (err.message ?: "Không thể lưu cấu hình.")
+                                        return@clickable
+                                    }
+                                    baseUrl = saved.baseUrl
+                                    model = saved.model
+                                    apiKey = saved.apiKey
+                                    configuredIds = saved.configuredProviderIds
+                                    busy = true
+                                    statusMsg = null
+                                    scope.launch {
+                                        val testRes = onTestConnection(saved)
+                                        busy = false
+                                        statusMsg = testRes.fold(
+                                            onSuccess = { true to "Đã lưu & $it" },
+                                            onFailure = { false to "Đã lưu nhưng lỗi kiểm tra: ${it.message ?: "Không kết nối được"}" }
+                                        )
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (busy) {
+                                    CircularProgressIndicator(
+                                        color = palette.onBrand,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Text(
+                                    text = if (busy) "Đang kiểm tra kết nối..." else "Lưu & Kiểm tra kết nối",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.onBrand
+                                )
+                            }
+                        }
+
+                        // Secondary hairline save
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = DesignTokens.MinTouchTarget)
+                                .widthIn(min = DesignTokens.MinTouchTarget)
+                                .clip(RoundedCornerShape(DesignTokens.RadiusControl))
+                                .background(palette.surfaceSubtle)
+                                .border(
+                                    DesignTokens.Hairline,
+                                    palette.hairlineStrong,
+                                    RoundedCornerShape(DesignTokens.RadiusControl)
+                                )
+                                .clickable(enabled = !busy) {
+                                    val draft = buildDraft()
+                                    val saveRes = onSave(draft)
+                                    saveRes.fold(
+                                        onSuccess = { saved ->
+                                            baseUrl = saved.baseUrl
+                                            model = saved.model
+                                            apiKey = saved.apiKey
+                                            configuredIds = saved.configuredProviderIds
+                                            statusMsg = true to "Đã lưu cấu hình ${selectedPreset.name} an toàn trên máy."
+                                        },
+                                        onFailure = { err ->
+                                            statusMsg = false to (err.message ?: "Không thể lưu cấu hình.")
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Chỉ lưu (không kiểm tra mạng)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.ink
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = DesignTokens.MinTouchTarget)
+                                .clickable { advancedExpanded = !advancedExpanded },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Tùy chỉnh nâng cao (Base URL & Model ID)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.inkSecondary
+                            )
+                            Icon(
+                                imageVector = if (advancedExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = null,
+                                tint = palette.inkSecondary
+                            )
+                        }
+
+                        AnimatedVisibility(visible = advancedExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                StudioTextField(
+                                    value = baseUrl,
+                                    onValueChange = { baseUrl = it },
+                                    label = "Base URL (OpenAI-compatible)",
+                                    placeholder = "https://..."
+                                )
+                                StudioTextField(
+                                    value = model,
+                                    onValueChange = { model = it },
+                                    label = "Model ID",
+                                    placeholder = "Ví dụ: qwen3-32b"
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Âm thanh cuộc họp luôn ở lại trên máy. Chỉ văn bản gỡ băng được gửi lên ${selectedPreset.name} khi bạn bấm viết lại.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.inkSecondary
                         )
                     }
                 }
-            }
 
-            // Attribution & License
-            Surface(
-                color = palette.surfaceSubtle,
-                shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                border = BorderStroke(DesignTokens.Hairline, palette.hairline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(DesignTokens.Grid2),
-                    verticalArrangement = Arrangement.spacedBy(DesignTokens.GridHalf)
-                ) {
-                    Text(
-                        text = "Sổ Họp v1.1.0 · Nội bộ",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.ink,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "STT ngoại tuyến: dkaraush/tinyasr (vi.tzf, Silero VAD, tinypar.tpar) — giấy phép GPL-3.0-or-later. Giao diện: Modern SaaS Bento (Qiaomu UI Learn).",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.inkSecondary
-                    )
+                // Appearance & Storage card
+                SpecularCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(DesignTokens.Grid2),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        StudioSectionHeader(title = "GIAO DIỆN & LƯU TRỮ")
+                        StudioSegmentedControl(
+                            options = themeOrder.map { it.label },
+                            selectedIndex = themeOrder.indexOf(themeMode).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                val mode = themeOrder[idx]
+                                themeMode = mode
+                                onSaveThemeMode(mode)
+                            }
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = DesignTokens.Grid2)
+                            ) {
+                                Text(
+                                    text = "Tự xóa tệp ghi âm sau khi gỡ băng",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = palette.ink
+                                )
+                                Text(
+                                    text = "Tiết kiệm khoảng 115 MB mỗi giờ họp. Giữ nguyên bản chữ.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.inkSecondary
+                                )
+                            }
+                            Switch(
+                                checked = deleteAudio,
+                                onCheckedChange = {
+                                    deleteAudio = it
+                                    onSaveDeleteAudio(it)
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = palette.onBrand,
+                                    checkedTrackColor = palette.brand,
+                                    uncheckedThumbColor = palette.inkSecondary,
+                                    uncheckedTrackColor = palette.surfaceSubtle,
+                                    uncheckedBorderColor = palette.hairlineStrong
+                                )
+                            )
+                        }
+                    }
                 }
+
+                // Attribution & Version
+                SpecularCard(
+                    containerTopColor = palette.surfaceSubtle,
+                    containerBottomColor = palette.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(DesignTokens.Grid2),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Sổ Họp v1.2.0 · Obsidian Studio",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.ink,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "STT ngoại tuyến: dkaraush/tinyasr (vi.tzf, Silero VAD, tinypar.tpar) — GPL-3.0-or-later. Thiết kế lọc qua gemini-decisions từ Qiaomu UI Learn (Kestrel, Overdrive Audio, Windlass, Vaultic, Almanac).",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.inkSecondary
+                        )
+                    }
+                }
+                Spacer(Modifier.height(DesignTokens.Grid2))
             }
-            Spacer(Modifier.height(DesignTokens.Grid2))
         }
     }
 }
 
 @Composable
-private fun StepHeader(step: String, title: String) {
-    val palette = SoHopTheme.palette
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(24.dp)
-                .background(palette.brand, RoundedCornerShape(DesignTokens.RadiusPill)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = step,
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.onBrand,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = palette.ink
-        )
-    }
-}
-
-@Composable
-private fun ProviderBentoCard(
+private fun ProviderStudioTile(
     preset: LlmPreset,
     isSelected: Boolean,
     hasSavedKey: Boolean,
@@ -636,20 +569,19 @@ private fun ProviderBentoCard(
     modifier: Modifier = Modifier
 ) {
     val palette = SoHopTheme.palette
-    Surface(
-        color = if (isSelected) palette.brandContainer else palette.surfaceSubtle,
+    SpecularCard(
         shape = RoundedCornerShape(DesignTokens.RadiusControl),
-        border = BorderStroke(
-            if (isSelected) 1.5.dp else DesignTokens.Hairline,
-            if (isSelected) palette.brand else palette.hairline
-        ),
+        containerTopColor = if (isSelected) palette.brandContainer else palette.surfaceSubtle,
+        containerBottomColor = if (isSelected) palette.brandContainer.copy(alpha = 0.85f) else palette.surface,
+        accentBorderColor = if (isSelected) palette.brand else palette.hairlineStrong,
+        borderWidth = if (isSelected) 1.5.dp else DesignTokens.Hairline,
+        onClick = onClick,
         modifier = modifier
-            .heightIn(min = 76.dp)
-            .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-            .clickable(onClick = onClick)
+            .heightIn(min = 78.dp)
+            .widthIn(min = DesignTokens.MinTouchTarget)
     ) {
         Column(
-            modifier = Modifier.padding(DesignTokens.Grid1_5),
+            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
@@ -666,17 +598,12 @@ private fun ProviderBentoCard(
                     modifier = Modifier.weight(1f)
                 )
                 if (hasSavedKey) {
-                    Icon(
-                        imageVector = Icons.Outlined.CheckCircle,
-                        contentDescription = "Đã lưu khóa",
-                        tint = palette.successText,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    PulsingBeacon(color = palette.successText, active = isSelected, size = 7.dp)
                 }
             }
             Text(
                 text = preset.subtitle,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = palette.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -685,15 +612,15 @@ private fun ProviderBentoCard(
                 Box(
                     modifier = Modifier
                         .background(
-                            if (isSelected) palette.surface else palette.brandContainer,
+                            if (isSelected) palette.surface.copy(alpha = 0.85f) else palette.champagneContainer,
                             RoundedCornerShape(DesignTokens.RadiusPill)
                         )
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = badge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.brandText
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = if (isSelected) palette.brandText else palette.champagne
                     )
                 }
             }

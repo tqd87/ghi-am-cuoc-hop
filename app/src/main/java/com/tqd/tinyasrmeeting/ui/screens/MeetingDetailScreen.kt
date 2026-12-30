@@ -1,6 +1,5 @@
 package com.tqd.tinyasrmeeting.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,9 +16,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -39,11 +36,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,12 +50,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tqd.tinyasrmeeting.data.db.DocumentStatus
 import com.tqd.tinyasrmeeting.data.db.MeetingDocumentEntity
 import com.tqd.tinyasrmeeting.data.db.MeetingEntity
@@ -71,7 +69,14 @@ import com.tqd.tinyasrmeeting.data.db.TranscriptSegment
 import com.tqd.tinyasrmeeting.data.llm.ApiSettings
 import com.tqd.tinyasrmeeting.data.llm.ApiSettingsStore
 import com.tqd.tinyasrmeeting.service.RecordingForegroundService
+import com.tqd.tinyasrmeeting.ui.components.HairlineIconButton
 import com.tqd.tinyasrmeeting.ui.components.MarkdownReader
+import com.tqd.tinyasrmeeting.ui.components.SpecularCard
+import com.tqd.tinyasrmeeting.ui.components.StudioBackdrop
+import com.tqd.tinyasrmeeting.ui.components.StudioSectionHeader
+import com.tqd.tinyasrmeeting.ui.components.StudioSegmentedControl
+import com.tqd.tinyasrmeeting.ui.components.StudioTextField
+import com.tqd.tinyasrmeeting.ui.components.TelemetryChip
 import com.tqd.tinyasrmeeting.ui.theme.DesignTokens
 import com.tqd.tinyasrmeeting.ui.theme.SoHopTheme
 import kotlinx.serialization.json.Json
@@ -99,9 +104,6 @@ fun MeetingDetailScreen(
             json.decodeFromString<List<TranscriptSegment>>(meeting.transcriptSegmentsJson)
         }.getOrDefault(emptyList())
     }
-    val activePreset = remember(apiSettings.providerId) {
-        ApiSettingsStore.presetById(apiSettings.providerId) ?: ApiSettingsStore.PRESETS.first()
-    }
     val hasApiKey = remember(apiSettings) { ApiSettingsStore.isConfigured(apiSettings) }
     val modelLabel = remember(apiSettings.model) { ApiSettingsStore.friendlyModelLabel(apiSettings.model) }
 
@@ -119,105 +121,75 @@ fun MeetingDetailScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.canvas)
-            .statusBarsPadding()
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // SaaS Top Header + Segmented Pill Toggle Group
-            Surface(
-                color = palette.surface,
-                shadowElevation = DesignTokens.ElevationCard
-            ) {
-                Column {
-                    Row(
+    StudioBackdrop(isRecording = false) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+            // Obsidian Top Header + Segmented Pill Control
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    HairlineIconButton(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Quay lại",
+                        onClick = onBack
+                    )
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = DesignTokens.Grid1, vertical = DesignTokens.Grid1),
-                        verticalAlignment = Alignment.CenterVertically
+                            .weight(1f)
+                            .padding(horizontal = 4.dp)
                     ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.size(DesignTokens.MinTouchTarget)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Quay lại",
-                                tint = palette.ink
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = meeting.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = RecordingForegroundService.formatElapsed(meeting.durationMs) +
-                                    if (meeting.participants.isNotBlank()) " · ${meeting.participants}" else "",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.inkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(
-                            onClick = { showEditDialog = true },
-                            modifier = Modifier.size(DesignTokens.MinTouchTarget)
-                        ) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Sửa ngữ cảnh", tint = palette.ink)
-                        }
-                        if (meeting.status == MeetingStatus.TRANSCRIBED || meeting.status == MeetingStatus.FAILED) {
-                            IconButton(
-                                onClick = onRetranscribe,
-                                modifier = Modifier.size(DesignTokens.MinTouchTarget)
-                            ) {
-                                Icon(Icons.Outlined.Refresh, contentDescription = "Gỡ băng lại", tint = palette.ink)
-                            }
-                        }
-                    }
-
-                    // Qiaomu Toggle Group / Segmented Control inside pill track
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1)
-                            .background(palette.surfaceSubtle, RoundedCornerShape(DesignTokens.RadiusControl))
-                            .padding(4.dp)
-                    ) {
-                        val tabLabels = listOf(
-                            "Gỡ băng gốc",
-                            "Văn bản AI (${documents.count { it.status == DocumentStatus.READY }})"
+                        Text(
+                            text = meeting.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        tabLabels.forEachIndexed { idx, label ->
-                            val selected = activeTab == idx
-                            Surface(
-                                color = if (selected) palette.surface else androidx.compose.ui.graphics.Color.Transparent,
-                                shape = RoundedCornerShape(DesignTokens.RadiusChip),
-                                shadowElevation = if (selected) DesignTokens.ElevationCard else 0.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = DesignTokens.MinTouchTarget)
-                                    .clip(RoundedCornerShape(DesignTokens.RadiusChip))
-                                    .clickable { activeTab = idx }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) palette.brandText else palette.inkSecondary
-                                    )
-                                }
-                            }
-                        }
+                        val durPart = RecordingForegroundService.formatElapsed(meeting.durationMs)
+                        Text(
+                            text = durPart + if (meeting.participants.isNotBlank()) " · ${meeting.participants}" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Spacer(Modifier.height(DesignTokens.GridHalf))
-                    HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
+                    HairlineIconButton(
+                        icon = Icons.Outlined.Edit,
+                        contentDescription = "Sửa ngữ cảnh",
+                        onClick = { showEditDialog = true }
+                    )
+                    if (meeting.status == MeetingStatus.TRANSCRIBED || meeting.status == MeetingStatus.FAILED) {
+                        HairlineIconButton(
+                            icon = Icons.Outlined.Refresh,
+                            contentDescription = "Gỡ băng lại",
+                            onClick = onRetranscribe
+                        )
+                    }
                 }
+
+                StudioSegmentedControl(
+                    options = listOf(
+                        "Bản gỡ băng",
+                        "Văn bản AI (${documents.count { it.status == DocumentStatus.READY }})"
+                    ),
+                    selectedIndex = activeTab,
+                    onSelect = { activeTab = it },
+                    modifier = Modifier.padding(horizontal = DesignTokens.Grid2, vertical = 6.dp)
+                )
+                HorizontalDivider(
+                    thickness = DesignTokens.Hairline,
+                    color = palette.hairline,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
 
             if (activeTab == 0) {
@@ -309,16 +281,10 @@ private fun TranscriptTabContent(
             if (meeting.status == MeetingStatus.TRANSCRIBING) {
                 item {
                     val pct = (meeting.progress * 100).toInt().coerceIn(0, 99)
-                    Surface(
-                        color = palette.surface,
-                        shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                        border = BorderStroke(DesignTokens.Hairline, palette.hairline),
-                        shadowElevation = DesignTokens.ElevationCard,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    SpecularCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(DesignTokens.Grid2),
-                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
                                 text = "Đang gỡ băng ngoại tuyến ($pct%)",
@@ -326,7 +292,7 @@ private fun TranscriptTabContent(
                                 color = palette.ink
                             )
                             Text(
-                                text = "Đang xử lý bằng tinyasr (vi.tzf, beam=4). Âm thanh luôn ở lại trên điện thoại.",
+                                text = "tinyasr (vi.tzf, beam=4) đang xử lý. Âm thanh luôn ở lại trên điện thoại.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.inkSecondary
                             )
@@ -336,7 +302,7 @@ private fun TranscriptTabContent(
                                 trackColor = palette.brandContainer,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(6.dp)
+                                    .height(4.dp)
                                     .clip(RoundedCornerShape(DesignTokens.RadiusPill))
                             )
                         }
@@ -344,15 +310,15 @@ private fun TranscriptTabContent(
                 }
             } else if (meeting.status == MeetingStatus.FAILED) {
                 item {
-                    Surface(
-                        color = palette.accentContainer,
-                        shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                        border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+                    SpecularCard(
+                        accentBorderColor = palette.accentRecord.copy(alpha = 0.55f),
+                        containerTopColor = palette.accentContainer,
+                        containerBottomColor = palette.surface,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(DesignTokens.Grid2),
-                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = "Gỡ băng chưa hoàn tất",
@@ -366,7 +332,9 @@ private fun TranscriptTabContent(
                             )
                             TextButton(
                                 onClick = onRetryTranscribe,
-                                modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
+                                modifier = Modifier
+                                    .heightIn(min = DesignTokens.MinTouchTarget)
+                                    .widthIn(min = DesignTokens.MinTouchTarget)
                             ) {
                                 Text("Thử gỡ băng lại", color = palette.accentText, fontWeight = FontWeight.SemiBold)
                             }
@@ -383,16 +351,11 @@ private fun TranscriptTabContent(
                 }
             } else {
                 item {
-                    Surface(
-                        color = palette.surface,
-                        shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                        border = BorderStroke(DesignTokens.Hairline, palette.hairline),
-                        shadowElevation = DesignTokens.ElevationCard,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    val wordCount = meeting.transcriptText.trim().split(Regex("\\s+")).size
+                    SpecularCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(DesignTokens.Grid2),
-                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -400,42 +363,57 @@ private fun TranscriptTabContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "NỘI DUNG (${meeting.transcriptText.split(Regex("\\s+")).size} từ)",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = "$wordCount TỪ · TINYASR VI",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = palette.inkSecondary
                                 )
                                 Row(
                                     modifier = Modifier
                                         .heightIn(min = DesignTokens.MinTouchTarget)
-                                        .clip(RoundedCornerShape(DesignTokens.RadiusChip))
+                                        .widthIn(min = DesignTokens.MinTouchTarget)
+                                        .clip(RoundedCornerShape(DesignTokens.RadiusPill))
                                         .clickable(onClick = onCopyRaw)
-                                        .padding(horizontal = DesignTokens.Grid1_5),
+                                        .padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = palette.brandText, modifier = Modifier.size(16.dp))
-                                    Text("Chép gốc", style = MaterialTheme.typography.labelMedium, color = palette.brandText)
+                                    Icon(
+                                        Icons.Outlined.ContentCopy,
+                                        contentDescription = null,
+                                        tint = palette.brandText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        "Chép gốc",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.brandText
+                                    )
                                 }
                             }
-                            HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
+                            HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairlineStrong)
 
                             if (segments.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                     for (seg in segments) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             verticalAlignment = Alignment.Top
                                         ) {
                                             Box(
                                                 modifier = Modifier
                                                     .background(palette.surfaceSubtle, RoundedCornerShape(DesignTokens.RadiusChip))
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    .border(
+                                                        DesignTokens.Hairline,
+                                                        palette.hairlineStrong,
+                                                        RoundedCornerShape(DesignTokens.RadiusChip)
+                                                    )
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp)
                                             ) {
                                                 Text(
                                                     text = formatTs(seg.startSec),
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                                    color = palette.inkSecondary
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = palette.brandText
                                                 )
                                             }
                                             Text(
@@ -462,81 +440,87 @@ private fun TranscriptTabContent(
             }
         }
 
-        // Elevated Bottom Bento Template Picker + Primary Indigo CTA
+        // Floating AI Rewrite Deck
         if (meeting.status == MeetingStatus.TRANSCRIBED && meeting.transcriptText.isNotBlank()) {
-            Surface(
-                color = palette.surface,
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                shadowElevation = DesignTokens.ElevationDock,
-                border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-            ) {
-                Column(
-                    modifier = Modifier.padding(DesignTokens.Grid2),
-                    verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "CHỌN MẪU VĂN BẢN",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.inkSecondary
-                        )
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = DesignTokens.MinTouchTarget)
-                                .clip(RoundedCornerShape(DesignTokens.RadiusChip))
-                                .clickable(onClick = onOpenSettings)
-                                .padding(horizontal = DesignTokens.Grid1),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (hasApiKey) modelLabel else "Chưa gắn Key",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (hasApiKey) palette.brandText else palette.warningText
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .drawBehind {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(palette.glowBrand, Color.Transparent),
+                                center = Offset(size.width * 0.5f, size.height * 0.9f),
+                                radius = size.width * 0.65f
                             )
-                        }
+                        )
                     }
-
-                    TemplateBentoGrid(
-                        selected = selectedTemplate,
-                        readyTemplates = readyTemplates,
-                        onSelect = onSelectTemplate
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = DesignTokens.MinTouchTarget)
-                            .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                            .background(palette.brand)
-                            .clickable(enabled = !isRewriting, onClick = onRewriteClick),
-                        contentAlignment = Alignment.Center
+            ) {
+                SpecularCard(
+                    shape = RoundedCornerShape(DesignTokens.RadiusDock),
+                    containerTopColor = palette.surfaceTop.copy(alpha = 0.96f),
+                    containerBottomColor = palette.surfaceDock.copy(alpha = 0.98f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = if (hasApiKey) Icons.Outlined.AutoAwesome else Icons.Outlined.Key,
-                                contentDescription = null,
-                                tint = palette.onBrand,
-                                modifier = Modifier.size(18.dp)
+                            StudioSectionHeader(
+                                title = "MẪU VĂN BẢN AI",
+                                modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                text = when {
-                                    !hasApiKey -> "Gắn API Key để viết lại"
-                                    isRewriting -> "Đang viết lại..."
-                                    else -> "Viết lại · ${selectedTemplate.label}"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = palette.onBrand
+                            TelemetryChip(
+                                text = if (hasApiKey) modelLabel else "Chưa gắn Key",
+                                bgColor = if (hasApiKey) palette.brandContainer else palette.champagneContainer,
+                                textColor = if (hasApiKey) palette.brandText else palette.champagne,
+                                dotColor = if (hasApiKey) palette.brand else palette.champagne,
+                                onClick = onOpenSettings
                             )
+                        }
+
+                        TemplatePrecisionGrid(
+                            selected = selectedTemplate,
+                            readyTemplates = readyTemplates,
+                            onSelect = onSelectTemplate
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = DesignTokens.MinTouchTarget)
+                                .widthIn(min = DesignTokens.MinTouchTarget)
+                                .clip(RoundedCornerShape(DesignTokens.RadiusControl))
+                                .background(palette.brand)
+                                .clickable(enabled = !isRewriting, onClick = onRewriteClick),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (hasApiKey) Icons.Outlined.AutoAwesome else Icons.Outlined.Key,
+                                    contentDescription = null,
+                                    tint = palette.onBrand,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        !hasApiKey -> "Gắn API Key để viết lại"
+                                        isRewriting -> "Đang viết lại..."
+                                        else -> "Viết lại · ${selectedTemplate.label}"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.onBrand
+                                )
+                            }
                         }
                     }
                 }
@@ -570,9 +554,9 @@ private fun DocumentTabContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1_5)
+                .padding(horizontal = DesignTokens.Grid2, vertical = 12.dp)
         ) {
-            TemplateBentoGrid(
+            TemplatePrecisionGrid(
                 selected = selectedTemplate,
                 readyTemplates = readySet,
                 onSelect = onSelectTemplate
@@ -588,16 +572,16 @@ private fun DocumentTabContent(
         ) {
             if (isRewriting) {
                 item {
-                    Surface(
-                        color = palette.brandContainer,
-                        shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                        border = BorderStroke(DesignTokens.Hairline, palette.brand.copy(alpha = 0.25f)),
+                    SpecularCard(
+                        accentBorderColor = palette.brand.copy(alpha = 0.55f),
+                        containerTopColor = palette.brandContainer,
+                        containerBottomColor = palette.surface,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(DesignTokens.Grid2),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             CircularProgressIndicator(
                                 color = palette.brand,
@@ -617,16 +601,10 @@ private fun DocumentTabContent(
             when {
                 activeDoc == null -> {
                     item {
-                        Surface(
-                            color = palette.surface,
-                            shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                            border = BorderStroke(DesignTokens.Hairline, palette.hairline),
-                            shadowElevation = DesignTokens.ElevationCard,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        SpecularCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(DesignTokens.Grid3),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
                                     text = selectedTemplate.label,
@@ -641,9 +619,13 @@ private fun DocumentTabContent(
                                 Box(
                                     modifier = Modifier
                                         .heightIn(min = DesignTokens.MinTouchTarget)
+                                        .widthIn(min = DesignTokens.MinTouchTarget)
                                         .clip(RoundedCornerShape(DesignTokens.RadiusControl))
                                         .background(palette.brand)
-                                        .clickable(enabled = !isRewriting && meeting.transcriptText.isNotBlank(), onClick = onRewrite)
+                                        .clickable(
+                                            enabled = !isRewriting && meeting.transcriptText.isNotBlank(),
+                                            onClick = onRewrite
+                                        )
                                         .padding(horizontal = DesignTokens.Grid2),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -659,15 +641,15 @@ private fun DocumentTabContent(
                 }
                 activeDoc.status == DocumentStatus.PENDING_NETWORK -> {
                     item {
-                        Surface(
-                            color = palette.warningContainer,
-                            shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                            border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+                        SpecularCard(
+                            accentBorderColor = palette.warningText.copy(alpha = 0.50f),
+                            containerTopColor = palette.warningContainer,
+                            containerBottomColor = palette.surface,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(DesignTokens.Grid2),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
                                     text = "Đang chờ kết nối mạng",
@@ -683,13 +665,18 @@ private fun DocumentTabContent(
                                 Box(
                                     modifier = Modifier
                                         .heightIn(min = DesignTokens.MinTouchTarget)
+                                        .widthIn(min = DesignTokens.MinTouchTarget)
                                         .clip(RoundedCornerShape(DesignTokens.RadiusControl))
                                         .background(palette.brand)
                                         .clickable(enabled = !isRewriting, onClick = onRewrite)
                                         .padding(horizontal = DesignTokens.Grid2),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("Thử viết lại ngay", style = MaterialTheme.typography.labelLarge, color = palette.onBrand)
+                                    Text(
+                                        "Thử viết lại ngay",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = palette.onBrand
+                                    )
                                 }
                             }
                         }
@@ -697,15 +684,15 @@ private fun DocumentTabContent(
                 }
                 activeDoc.status == DocumentStatus.ERROR -> {
                     item {
-                        Surface(
-                            color = palette.accentContainer,
-                            shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                            border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+                        SpecularCard(
+                            accentBorderColor = palette.accentRecord.copy(alpha = 0.55f),
+                            containerTopColor = palette.accentContainer,
+                            containerBottomColor = palette.surface,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(DesignTokens.Grid2),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
                                     text = "Lỗi gọi AI API",
@@ -721,6 +708,7 @@ private fun DocumentTabContent(
                                     Box(
                                         modifier = Modifier
                                             .heightIn(min = DesignTokens.MinTouchTarget)
+                                            .widthIn(min = DesignTokens.MinTouchTarget)
                                             .clip(RoundedCornerShape(DesignTokens.RadiusControl))
                                             .background(palette.brand)
                                             .clickable(enabled = !isRewriting, onClick = onRewrite)
@@ -732,9 +720,14 @@ private fun DocumentTabContent(
                                     Box(
                                         modifier = Modifier
                                             .heightIn(min = DesignTokens.MinTouchTarget)
+                                            .widthIn(min = DesignTokens.MinTouchTarget)
                                             .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                                            .background(palette.surface)
-                                            .border(DesignTokens.Hairline, palette.hairline, RoundedCornerShape(DesignTokens.RadiusControl))
+                                            .background(palette.surfaceSubtle)
+                                            .border(
+                                                DesignTokens.Hairline,
+                                                palette.hairlineStrong,
+                                                RoundedCornerShape(DesignTokens.RadiusControl)
+                                            )
                                             .clickable(onClick = onOpenSettings)
                                             .padding(horizontal = DesignTokens.Grid2),
                                         contentAlignment = Alignment.Center
@@ -748,16 +741,10 @@ private fun DocumentTabContent(
                 }
                 else -> {
                     item {
-                        Surface(
-                            color = palette.surface,
-                            shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                            border = BorderStroke(DesignTokens.Hairline, palette.hairline),
-                            shadowElevation = DesignTokens.ElevationCard,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        SpecularCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(DesignTokens.Grid2),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -766,7 +753,7 @@ private fun DocumentTabContent(
                                 ) {
                                     Text(
                                         text = "${selectedTemplate.label} · ${ApiSettingsStore.friendlyModelLabel(activeDoc.modelUsed)}",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = palette.inkSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -775,12 +762,18 @@ private fun DocumentTabContent(
                                     TextButton(
                                         onClick = onRewrite,
                                         enabled = !isRewriting,
-                                        modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
+                                        modifier = Modifier
+                                            .heightIn(min = DesignTokens.MinTouchTarget)
+                                            .widthIn(min = DesignTokens.MinTouchTarget)
                                     ) {
-                                        Text("Tạo lại", color = palette.brandText, style = MaterialTheme.typography.labelLarge)
+                                        Text(
+                                            "Tạo lại",
+                                            color = palette.brandText,
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
                                     }
                                 }
-                                HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
+                                HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairlineStrong)
                                 MarkdownReader(markdown = activeDoc.contentMarkdown)
                             }
                         }
@@ -789,57 +782,63 @@ private fun DocumentTabContent(
             }
         }
 
+        // Floating Export Dock
         if (activeDoc != null && activeDoc.status == DocumentStatus.READY) {
-            Surface(
-                color = palette.surface,
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                shadowElevation = DesignTokens.ElevationDock,
-                border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1_5),
-                    horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1),
-                    verticalAlignment = Alignment.CenterVertically
+                SpecularCard(
+                    shape = RoundedCornerShape(DesignTokens.RadiusDock),
+                    containerTopColor = palette.surfaceTop.copy(alpha = 0.96f),
+                    containerBottomColor = palette.surfaceDock.copy(alpha = 0.98f),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    ExportActionButton(
-                        label = "Chép",
-                        icon = Icons.Outlined.ContentCopy,
-                        onClick = { onCopy(meeting.title, activeDoc.contentMarkdown) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ExportActionButton(
-                        label = "Chia sẻ",
-                        icon = Icons.Outlined.Share,
-                        onClick = { onShareText(meeting.title, activeDoc.contentMarkdown) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ExportActionButton(
-                        label = ".md",
-                        icon = Icons.Outlined.Description,
-                        onClick = { onExportMarkdown(meeting.title, selectedTemplate.fileSuffix, activeDoc.contentMarkdown) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .weight(1.25f)
-                            .heightIn(min = DesignTokens.MinTouchTarget)
-                            .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                            .background(palette.brand)
-                            .clickable {
-                                onExportDocx(meeting.title, selectedTemplate.fileSuffix, activeDoc.contentMarkdown)
-                            },
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Xuất .docx",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = palette.onBrand
+                        ExportActionButton(
+                            label = "Chép",
+                            icon = Icons.Outlined.ContentCopy,
+                            onClick = { onCopy(meeting.title, activeDoc.contentMarkdown) },
+                            modifier = Modifier.weight(1f)
                         )
+                        ExportActionButton(
+                            label = "Chia sẻ",
+                            icon = Icons.Outlined.Share,
+                            onClick = { onShareText(meeting.title, activeDoc.contentMarkdown) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ExportActionButton(
+                            label = ".md",
+                            icon = Icons.Outlined.Description,
+                            onClick = { onExportMarkdown(meeting.title, selectedTemplate.fileSuffix, activeDoc.contentMarkdown) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1.35f)
+                                .heightIn(min = DesignTokens.MinTouchTarget)
+                                .widthIn(min = DesignTokens.MinTouchTarget)
+                                .clip(RoundedCornerShape(DesignTokens.RadiusControl))
+                                .background(palette.ctaPrimary)
+                                .clickable {
+                                    onExportDocx(meeting.title, selectedTemplate.fileSuffix, activeDoc.contentMarkdown)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Xuất .docx",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.onCtaPrimary
+                            )
+                        }
                     }
                 }
             }
@@ -848,20 +847,20 @@ private fun DocumentTabContent(
 }
 
 @Composable
-private fun TemplateBentoGrid(
+private fun TemplatePrecisionGrid(
     selected: RewriteTemplate,
     readyTemplates: Set<RewriteTemplate>,
     onSelect: (RewriteTemplate) -> Unit
 ) {
     val rows = RewriteTemplate.entries.chunked(2)
-    Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (row in rows) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 for (tpl in row) {
-                    TemplateBentoTile(
+                    TemplatePrecisionTile(
                         template = tpl,
                         isSelected = tpl == selected,
                         isReady = readyTemplates.contains(tpl),
@@ -875,7 +874,7 @@ private fun TemplateBentoGrid(
 }
 
 @Composable
-private fun TemplateBentoTile(
+private fun TemplatePrecisionTile(
     template: RewriteTemplate,
     isSelected: Boolean,
     isReady: Boolean,
@@ -889,28 +888,27 @@ private fun TemplateBentoTile(
         RewriteTemplate.ACTION_ITEMS -> Icons.Outlined.Checklist
         RewriteTemplate.QUICK_REPORT -> Icons.Outlined.Bolt
     }
-    Surface(
-        color = if (isSelected) palette.brandContainer else palette.surface,
+    SpecularCard(
         shape = RoundedCornerShape(DesignTokens.RadiusControl),
-        border = BorderStroke(
-            if (isSelected) 1.5.dp else DesignTokens.Hairline,
-            if (isSelected) palette.brand else palette.hairline
-        ),
+        containerTopColor = if (isSelected) palette.brandContainer else palette.surfaceSubtle,
+        containerBottomColor = if (isSelected) palette.brandContainer.copy(alpha = 0.85f) else palette.surface,
+        accentBorderColor = if (isSelected) palette.brand else palette.hairlineStrong,
+        borderWidth = if (isSelected) 1.5.dp else DesignTokens.Hairline,
+        onClick = onClick,
         modifier = modifier
             .heightIn(min = DesignTokens.MinTouchTarget)
-            .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-            .clickable(onClick = onClick)
+            .widthIn(min = DesignTokens.MinTouchTarget)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = DesignTokens.Grid1_5, vertical = DesignTokens.Grid1),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (isSelected) palette.brandText else palette.inkSecondary,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(17.dp)
             )
             Text(
                 text = template.shortLabel,
@@ -943,9 +941,10 @@ private fun ExportActionButton(
     Box(
         modifier = modifier
             .heightIn(min = DesignTokens.MinTouchTarget)
+            .widthIn(min = DesignTokens.MinTouchTarget)
             .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-            .border(DesignTokens.Hairline, palette.hairline, RoundedCornerShape(DesignTokens.RadiusControl))
             .background(palette.surfaceSubtle)
+            .border(DesignTokens.Hairline, palette.hairlineStrong, RoundedCornerShape(DesignTokens.RadiusControl))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -954,7 +953,7 @@ private fun ExportActionButton(
             verticalArrangement = Arrangement.Center
         ) {
             Icon(icon, contentDescription = label, tint = palette.ink, modifier = Modifier.size(16.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, color = palette.ink)
+            Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.ink)
         }
     }
 }
@@ -974,40 +973,36 @@ private fun EditContextDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = palette.surface,
+        containerColor = palette.surfaceTop,
         title = { Text("Ngữ cảnh cuộc họp", color = palette.ink) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)) {
-                OutlinedTextField(
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                StudioTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Tiêu đề") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(DesignTokens.RadiusControl),
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Tiêu đề",
+                    placeholder = "Tên cuộc họp"
                 )
-                OutlinedTextField(
+                StudioTextField(
                     value = participants,
                     onValueChange = { participants = it },
-                    label = { Text("Người tham dự") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(DesignTokens.RadiusControl),
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Người tham dự",
+                    placeholder = "Ví dụ: Minh, Lan, Hùng"
                 )
-                OutlinedTextField(
+                StudioTextField(
                     value = terms,
                     onValueChange = { terms = it },
-                    label = { Text("Thuật ngữ riêng") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(DesignTokens.RadiusControl),
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Thuật ngữ riêng",
+                    placeholder = "Ví dụ: KPI, OKR, CRM"
                 )
             }
         },
         confirmButton = {
             TextButton(
                 onClick = { onSave(title.trim(), participants.trim(), terms.trim()) },
-                modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
+                modifier = Modifier
+                    .heightIn(min = DesignTokens.MinTouchTarget)
+                    .widthIn(min = DesignTokens.MinTouchTarget)
             ) {
                 Text("Lưu", color = palette.brandText, fontWeight = FontWeight.SemiBold)
             }
@@ -1015,7 +1010,9 @@ private fun EditContextDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
+                modifier = Modifier
+                    .heightIn(min = DesignTokens.MinTouchTarget)
+                    .widthIn(min = DesignTokens.MinTouchTarget)
             ) {
                 Text("Hủy", color = palette.inkSecondary)
             }

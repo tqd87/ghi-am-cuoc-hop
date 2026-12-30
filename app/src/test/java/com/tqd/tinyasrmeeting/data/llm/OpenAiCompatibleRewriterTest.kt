@@ -282,10 +282,12 @@ class OpenAiCompatibleRewriterTest {
         assertEquals("custom", ApiSettingsStore.detectProviderId("https://api.openai.com.evil.example/v1"))
         assertEquals(null, ApiSettingsStore.detectProviderId("not a url"))
 
-        // Custom blank URL/model or custom public without key must be false; LAN custom without key is allowed.
+        // Custom blank URL/model, public cleartext HTTP, or custom public without key must be false; LAN custom without key is allowed.
         assertTrue(!ApiSettingsStore.isConfigured(ApiSettings(providerId = "custom", baseUrl = "", model = "", apiKey = "")))
         assertTrue(!ApiSettingsStore.isConfigured(ApiSettings(providerId = "custom", baseUrl = "https://my-proxy.example.com/v1", model = "m", apiKey = "")))
-        assertTrue(ApiSettingsStore.isConfigured(ApiSettings(providerId = "custom", baseUrl = "http://192.168.1.5:11434/v1", model = "qwen3", apiKey = "")))
+        assertTrue(!ApiSettingsStore.isConfigured(ApiSettings(providerId = "custom", baseUrl = "http://api.example.com/v1", model = "m", apiKey = "k")))
+        assertTrue(ApiSettingsStore.isConfigured(ApiSettings(providerId = "custom", baseUrl = "https://api.example.com/v1", model = "m", apiKey = "k")))
+        assertTrue(ApiSettingsStore.isConfigured(ApiSettings(providerId = "custom", baseUrl = "http://192.168.1.50:11434/v1", model = "qwen3", apiKey = "")))
         assertTrue(!ApiSettingsStore.isConfigured(ApiSettings(providerId = "opencode-go", baseUrl = ApiSettingsStore.DEFAULT_BASE_URL, model = ApiSettingsStore.DEFAULT_MODEL, apiKey = "")))
         assertTrue(ApiSettingsStore.isConfigured(ApiSettings(providerId = "opencode-go", baseUrl = ApiSettingsStore.DEFAULT_BASE_URL, model = ApiSettingsStore.DEFAULT_MODEL, apiKey = "oc-key")))
     }
