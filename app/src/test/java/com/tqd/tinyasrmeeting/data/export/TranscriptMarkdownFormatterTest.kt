@@ -137,4 +137,74 @@ class TranscriptMarkdownFormatterTest {
         assertNull(plainParsed.deadline)
         assertNull(plainParsed.note)
     }
+
+    @Test
+    fun markdownAstHandlesUnclosedMarkersEmptyDelimitersAndMalformedTables() {
+        val tricky = """
+            Đoạn có **chữ mở chưa đóng và `code chưa đóng
+            Đoạn có **** và `` rỗng.
+
+            | Cột A | Cột B |
+            | --- | --- |
+            | Chỉ một ô |
+            | Ô 1 | Ô 2 | Ô dư |
+            | | |
+        """.trimIndent()
+        val blocks = MarkdownAst.parse(tricky)
+        assertEquals(2, blocks.size)
+        assertTrue(blocks[0] is MdBlock.Paragraph)
+        val tbl = blocks[1] as MdBlock.Table
+        assertEquals(2, tbl.headers.size)
+        assertEquals(3, tbl.rows.size)
+        assertEquals(2, tbl.rows[0].size)
+        assertEquals("", tbl.rows[0][1].joinToString("") { it.text })
+        assertEquals(2, tbl.rows[1].size)
+        assertEquals("", tbl.rows[2][0].joinToString("") { it.text })
+    }
+
+    @Test
+    fun parseStructuredDocumentHandlesEdgeCasesAndTaskSeparators() {
+        // Empty input
+        val emptyDoc = parseStructuredDocument("   \n  ")
+        assertNull(emptyDoc.title)
+        assertTrue(emptyDoc.meta.isEmpty())
+        assertTrue(emptyDoc.sections.isEmpty())
+        assertEquals(0, emptyDoc.taskCount)
+
+        // Bold inside metadata value must not leak `**`; >6 merged metadata entries stay in body
+        val metaEdgeMd = """
+            # HỌP
+            **Ghi chú:** Kiểm tra **API** ngay
+        """.trimIndent()
+        val metaEdge = parseStructuredDocument(metaEdgeMd)
+        assertEquals(1, metaEdge.meta.size)
+        assertEquals("Kiểm tra API ngay", metaEdge.meta[0].value)
+        assertTrue(!metaEdge.meta[0].value.contains("**"))
+
+        val overflowMd = """
+            # HỌP
+            **A:** 1 | **B:** 2 | **C:** 3 | **D:** 4 | **E:** 5 | **F:** 6 | **G:** 7
+        """.trimIndent()
+        val overflowDoc = parseStructuredDocument(overflowMd)
+        assertEquals(0, overflowDoc.meta.size)
+        assertEquals(1, overflowDoc.sections.size)
+
+        // No H1, plus en-dash / hyphen / pipe task separators
+        val noH1 = parseStructuredDocument("Đoạn mở đầu")
+        assertNull(noH1.title)
+        assertEquals(1, noH1.sections.size)
+
+        val enDash = parseTaskDetails(MarkdownAst.parseInline("Rà soát – Phụ trách: Lan | Hạn: Mai"))
+        assertEquals("Rà soát", enDash.titleSpans.joinToString("") { it.text })
+        assertEquals("Lan", enDash.owner)
+        assertEquals("Mai", enDash.deadline)
+
+        val hyphen = parseTaskDetails(MarkdownAst.parseInline("Gửi báo cáo - Hạn: Thứ 2"))
+        assertEquals("Gửi báo cáo", hyphen.titleSpans.joinToString("") { it.text })
+        assertEquals("Thứ 2", hyphen.deadline)
+
+        val pipe = parseTaskDetails(MarkdownAst.parseInline("Cập nhật tài liệu | Ghi chú: bản nội bộ"))
+        assertEquals("Cập nhật tài liệu", pipe.titleSpans.joinToString("") { it.text })
+        assertEquals("bản nội bộ", pipe.note)
+    }
 }

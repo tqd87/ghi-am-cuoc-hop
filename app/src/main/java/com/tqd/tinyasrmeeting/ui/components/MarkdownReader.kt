@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
@@ -122,10 +123,12 @@ fun parseStructuredDocument(markdown: String): StructuredDoc {
         val parts = reconstructed.split(metaSplitRegex).map { it.trim() }.filter { it.isNotEmpty() }
         val extracted = parts.mapNotNull { part ->
             val m = metaPairRegex.matchEntire(part) ?: return@mapNotNull null
-            DocMetaEntry(m.groupValues[1].trim(), m.groupValues[2].trim())
+            val cleanVal = m.groupValues[2].replace("**", "").trim()
+            if (cleanVal.isEmpty()) return@mapNotNull null
+            DocMetaEntry(m.groupValues[1].trim(), cleanVal)
         }
-        if (extracted.isNotEmpty() && extracted.size == parts.size) {
-            meta.addAll(extracted.take(6 - meta.size))
+        if (extracted.isNotEmpty() && extracted.size == parts.size && meta.size + extracted.size <= 6) {
+            meta.addAll(extracted)
             idx++
         } else {
             break
@@ -687,54 +690,57 @@ private fun MarkdownTableCard(table: MdBlock.Table) {
     val colCount = table.headers.size.coerceAtLeast(1)
     val minColWidth = 112.dp
 
-    Column(
+    val tableShape = RoundedCornerShape(DesignTokens.RadiusControl)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(scroll)
-            .border(DesignTokens.Hairline, palette.hairlineStrong, RoundedCornerShape(DesignTokens.RadiusControl))
-            .background(palette.surface, RoundedCornerShape(DesignTokens.RadiusControl))
+            .clip(tableShape)
+            .background(palette.surface, tableShape)
+            .border(DesignTokens.Hairline, palette.hairlineStrong, tableShape)
     ) {
-        Row(
-            modifier = Modifier
-                .background(palette.surfaceSubtle)
-                .padding(vertical = 8.dp, horizontal = 4.dp)
-        ) {
-            for (c in 0 until colCount) {
-                Text(
-                    text = buildSpanText(
-                        table.headers[c],
-                        defaultBold = true,
-                        codeBg = palette.surface,
-                        codeFg = palette.brandText
-                    ),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = palette.brandText,
-                    modifier = Modifier
-                        .width(minColWidth)
-                        .padding(horizontal = 8.dp)
-                )
-            }
-        }
-        HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairlineStrong)
-        table.rows.forEachIndexed { rIdx, row ->
-            Row(modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)) {
+        Column(modifier = Modifier.horizontalScroll(scroll)) {
+            Row(
+                modifier = Modifier
+                    .background(palette.surfaceSubtle)
+                    .padding(vertical = 8.dp, horizontal = 4.dp)
+            ) {
                 for (c in 0 until colCount) {
                     Text(
                         text = buildSpanText(
-                            row.getOrNull(c).orEmpty(),
-                            codeBg = palette.surfaceSubtle,
+                            table.headers.getOrNull(c).orEmpty(),
+                            defaultBold = true,
+                            codeBg = palette.surface,
                             codeFg = palette.brandText
                         ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.ink,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = palette.brandText,
                         modifier = Modifier
                             .width(minColWidth)
                             .padding(horizontal = 8.dp)
                     )
                 }
             }
-            if (rIdx < table.rows.lastIndex) {
-                HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
+            HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairlineStrong)
+            table.rows.forEachIndexed { rIdx, row ->
+                Row(modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)) {
+                    for (c in 0 until colCount) {
+                        Text(
+                            text = buildSpanText(
+                                row.getOrNull(c).orEmpty(),
+                                codeBg = palette.surfaceSubtle,
+                                codeFg = palette.brandText
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.ink,
+                            modifier = Modifier
+                                .width(minColWidth)
+                                .padding(horizontal = 8.dp)
+                        )
+                    }
+                }
+                if (rIdx < table.rows.lastIndex) {
+                    HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
+                }
             }
         }
     }

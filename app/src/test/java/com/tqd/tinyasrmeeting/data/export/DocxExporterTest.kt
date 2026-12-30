@@ -84,7 +84,8 @@ class DocxExporterTest {
 
             | Mục tiêu | Kết quả & Ghi chú |
             | --- | --- |
-            | `vi.tzf` | Đạt chuẩn |
+            | `vi.tzf` | Đạt chuẩn (< 1% & "ổn định") |
+            |  |  |
         """.trimIndent()
         val bytes = DocxExporter.exportToBytes("Báo cáo kỹ thuật", richMd)
         val entries = mutableMapOf<String, ByteArray>()
@@ -99,14 +100,32 @@ class DocxExporterTest {
         val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
         val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(entries["word/document.xml"]!!))
         assertTrue(doc.documentElement != null)
+        val stylesDoc = factory.newDocumentBuilder().parse(ByteArrayInputStream(entries["word/styles.xml"]!!))
+        assertTrue(stylesDoc.documentElement != null)
+
         val xml = String(entries["word/document.xml"]!!, Charsets.UTF_8)
         assertTrue(xml.contains("87510C"))
         assertTrue(xml.contains("Courier New"))
         assertTrue(xml.contains("<w:tbl>"))
+        assertTrue(xml.contains("<w:tblGrid><w:gridCol w:w=\"4819\"/><w:gridCol w:w=\"4819\"/></w:tblGrid>"))
         assertTrue(xml.contains("<w:tc>"))
         assertTrue(xml.contains("độ trễ &lt; 2s"))
         assertTrue(xml.contains("Kết quả &amp; Ghi chú"))
+        assertTrue(xml.contains("(&lt; 1% &amp; &quot;ổn định&quot;)"))
         assertTrue(xml.contains("Đạt chuẩn"))
+        assertTrue(
+            "Quote must emit <w:spacing> before <w:ind>",
+            xml.indexOf("<w:spacing w:before=\"60\"") < xml.indexOf("<w:ind w:left=\"300\"/>")
+        )
+        assertTrue(
+            "runXml must emit <w:color> before <w:sz>",
+            xml.indexOf("<w:color w:val=\"4A4640\"/>") < xml.indexOf("<w:sz w:val=\"20\"/>")
+        )
+        val stylesXml = String(entries["word/styles.xml"]!!, Charsets.UTF_8)
+        assertTrue(
+            "styles.xml must emit <w:color> before <w:sz>",
+            stylesXml.indexOf("<w:color w:val=\"111111\"/>") < stylesXml.indexOf("<w:sz w:val=\"22\"/>")
+        )
     }
 
     @Test

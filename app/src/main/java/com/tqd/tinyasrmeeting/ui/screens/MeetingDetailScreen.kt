@@ -373,9 +373,10 @@ private fun TranscriptTabContent(
                             modifier = Modifier.padding(DesignTokens.Grid2),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            val visibleSegments = remember(segments) { segments.filter { it.text.isNotBlank() } }
                             StudioSectionHeader(
                                 title = "$wordCount TỪ · TINYASR VI",
-                                trailing = if (segments.isNotEmpty()) "${segments.size} ĐOẠN" else null
+                                trailing = if (visibleSegments.isNotEmpty()) "${visibleSegments.size} ĐOẠN" else null
                             )
                             // Raw transcript export toolbar: Copy / Share / Download .md
                             Row(
@@ -407,9 +408,9 @@ private fun TranscriptTabContent(
                             }
                             HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairlineStrong)
 
-                            if (segments.isNotEmpty()) {
+                            if (visibleSegments.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    for (seg in segments) {
+                                    for (seg in visibleSegments) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -860,7 +861,7 @@ private fun DocumentTabContent(
                         ) {
                             Text(
                                 text = "Xuất .docx",
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = palette.onCtaPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1023,7 +1024,7 @@ private fun ExportActionButton(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
             Text(
                 label,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),

@@ -63,12 +63,12 @@ object DocxExporter {
         }
         if (span.bold || forceBold) rPr.append("<w:b/>")
         if (italic) rPr.append("<w:i/>")
+        if (colorHex != null) {
+            rPr.append("<w:color w:val=\"").append(colorHex).append("\"/>")
+        }
         if (sizeHalfPt != null) {
             rPr.append("<w:sz w:val=\"").append(sizeHalfPt).append("\"/>")
             rPr.append("<w:szCs w:val=\"").append(sizeHalfPt).append("\"/>")
-        }
-        if (colorHex != null) {
-            rPr.append("<w:color w:val=\"").append(colorHex).append("\"/>")
         }
         val props = if (rPr.isNotEmpty()) "<w:rPr>$rPr</w:rPr>" else ""
         return "<w:r>$props<w:t xml:space=\"preserve\">${escapeXml(span.text)}</w:t></w:r>"
@@ -92,8 +92,8 @@ object DocxExporter {
                 }
                 is MdBlock.BulletItem -> {
                     body.append(
-                        "<w:p><w:pPr><w:ind w:left=\"420\" w:hanging=\"220\"/>" +
-                            "<w:spacing w:after=\"80\"/></w:pPr>"
+                        "<w:p><w:pPr><w:spacing w:after=\"80\"/>" +
+                            "<w:ind w:left=\"420\" w:hanging=\"220\"/></w:pPr>"
                     )
                     body.append(runXml(MdSpan("•  "), forceBold = true, colorHex = "111111"))
                     for (s in block.spans) {
@@ -103,8 +103,8 @@ object DocxExporter {
                 }
                 is MdBlock.OrderedItem -> {
                     body.append(
-                        "<w:p><w:pPr><w:ind w:left=\"420\" w:hanging=\"260\"/>" +
-                            "<w:spacing w:after=\"80\"/></w:pPr>"
+                        "<w:p><w:pPr><w:spacing w:after=\"80\"/>" +
+                            "<w:ind w:left=\"420\" w:hanging=\"260\"/></w:pPr>"
                     )
                     body.append(runXml(MdSpan("${block.marker}  "), forceBold = true, colorHex = "111111"))
                     for (s in block.spans) {
@@ -115,8 +115,8 @@ object DocxExporter {
                 is MdBlock.TaskItem -> {
                     val box = if (block.checked) "☑  " else "☐  "
                     body.append(
-                        "<w:p><w:pPr><w:ind w:left=\"420\" w:hanging=\"260\"/>" +
-                            "<w:spacing w:after=\"80\"/></w:pPr>"
+                        "<w:p><w:pPr><w:spacing w:after=\"80\"/>" +
+                            "<w:ind w:left=\"420\" w:hanging=\"260\"/></w:pPr>"
                     )
                     body.append(runXml(MdSpan(box), colorHex = "111111"))
                     for (s in block.spans) {
@@ -128,8 +128,8 @@ object DocxExporter {
                     body.append(
                         "<w:p><w:pPr>" +
                             "<w:pBdr><w:left w:val=\"single\" w:sz=\"18\" w:space=\"10\" w:color=\"87510C\"/></w:pBdr>" +
-                            "<w:ind w:left=\"300\"/>" +
                             "<w:spacing w:before=\"60\" w:after=\"100\" w:line=\"276\" w:lineRule=\"auto\"/>" +
+                            "<w:ind w:left=\"300\"/>" +
                             "</w:pPr>"
                     )
                     for (s in block.spans) {
@@ -138,9 +138,11 @@ object DocxExporter {
                     body.append("</w:p>\n")
                 }
                 is MdBlock.Table -> {
+                    val colCount = block.headers.size.coerceAtLeast(1)
+                    val colWidth = 9638 / colCount
                     body.append(
                         "<w:tbl><w:tblPr>" +
-                            "<w:tblW w:w=\"0\" w:type=\"auto\"/>" +
+                            "<w:tblW w:w=\"9638\" w:type=\"dxa\"/>" +
                             "<w:tblBorders>" +
                             "<w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"D6D1C7\"/>" +
                             "<w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"D6D1C7\"/>" +
@@ -151,6 +153,11 @@ object DocxExporter {
                             "</w:tblBorders>" +
                             "</w:tblPr>"
                     )
+                    body.append("<w:tblGrid>")
+                    repeat(colCount) {
+                        body.append("<w:gridCol w:w=\"$colWidth\"/>")
+                    }
+                    body.append("</w:tblGrid>")
                     body.append("<w:tr>")
                     for (cell in block.headers) {
                         body.append(
@@ -229,9 +236,9 @@ object DocxExporter {
     <w:rPrDefault>
       <w:rPr>
         <w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>
+        <w:color w:val="111111"/>
         <w:sz w:val="22"/>
         <w:szCs w:val="22"/>
-        <w:color w:val="111111"/>
         <w:lang w:val="vi-VN"/>
       </w:rPr>
     </w:rPrDefault>
@@ -244,19 +251,19 @@ object DocxExporter {
     <w:name w:val="heading 1"/>
     <w:basedOn w:val="Normal"/>
     <w:pPr><w:keepNext/><w:spacing w:before="120" w:after="160"/></w:pPr>
-    <w:rPr><w:b/><w:sz w:val="34"/><w:szCs w:val="34"/><w:color w:val="111111"/></w:rPr>
+    <w:rPr><w:b/><w:color w:val="111111"/><w:sz w:val="34"/><w:szCs w:val="34"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading2">
     <w:name w:val="heading 2"/>
     <w:basedOn w:val="Normal"/>
     <w:pPr><w:keepNext/><w:spacing w:before="220" w:after="100"/><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="2" w:color="E2DFD7"/></w:pBdr></w:pPr>
-    <w:rPr><w:b/><w:sz w:val="26"/><w:szCs w:val="26"/><w:color w:val="111111"/></w:rPr>
+    <w:rPr><w:b/><w:color w:val="111111"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading3">
     <w:name w:val="heading 3"/>
     <w:basedOn w:val="Normal"/>
     <w:pPr><w:keepNext/><w:spacing w:before="160" w:after="80"/></w:pPr>
-    <w:rPr><w:b/><w:sz w:val="23"/><w:szCs w:val="23"/><w:color w:val="111111"/></w:rPr>
+    <w:rPr><w:b/><w:color w:val="111111"/><w:sz w:val="23"/><w:szCs w:val="23"/></w:rPr>
   </w:style>
 </w:styles>"""
 
