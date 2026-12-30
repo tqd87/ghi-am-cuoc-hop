@@ -561,6 +561,12 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
+                            text = "Tác giả: DũngTQ - 0976202028",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.ink,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
                             text = "STT ngoại tuyến: dkaraush/tinyasr (vi.tzf, Silero VAD, tinypar.tpar) — GPL-3.0-or-later. Thiết kế lọc qua gemini-decisions từ Qiaomu UI Learn (Kestrel, Overdrive Audio, Windlass, Vaultic, Almanac).",
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.inkSecondary
