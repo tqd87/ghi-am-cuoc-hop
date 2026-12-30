@@ -28,6 +28,9 @@ android {
 
     buildTypes {
         release {
+            // Internal sideload release: debuggable = false for smoother Compose UI & lower RAM,
+            // signed with the existing debug keystore to upgrade in-place without losing app data.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
