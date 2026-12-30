@@ -2,7 +2,6 @@ package com.tqd.tinyasrmeeting.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,25 +17,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -57,12 +52,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,7 +68,9 @@ import com.tqd.tinyasrmeeting.data.llm.ApiSettingsStore
 import com.tqd.tinyasrmeeting.service.RecordingForegroundService
 import com.tqd.tinyasrmeeting.service.RecordingState
 import com.tqd.tinyasrmeeting.ui.components.AcousticWaveformCanvas
-import com.tqd.tinyasrmeeting.ui.components.HairlineIconButton
+import com.tqd.tinyasrmeeting.ui.components.LiquidGlassCapsuleButton
+import com.tqd.tinyasrmeeting.ui.components.LiquidGlassDock
+import com.tqd.tinyasrmeeting.ui.components.LiquidGlassIconButton
 import com.tqd.tinyasrmeeting.ui.components.MicroBarSignature
 import com.tqd.tinyasrmeeting.ui.components.PulsingBeacon
 import com.tqd.tinyasrmeeting.ui.components.SpecularCard
@@ -103,6 +98,7 @@ fun HomeMeetingsScreen(
     onStopRecording: () -> Unit,
     onImportAudio: (title: String, participants: String, terms: String) -> Unit,
     onOpenMeeting: (String) -> Unit,
+    onQuickExportMarkdown: (MeetingEntity) -> Unit,
     onDeleteMeeting: (MeetingEntity) -> Unit,
     onOpenSettings: () -> Unit,
     batteryNoticeVisible: Boolean,
@@ -118,14 +114,11 @@ fun HomeMeetingsScreen(
     var deleteTarget by remember { mutableStateOf<MeetingEntity?>(null) }
 
     val hasApiKey = remember(apiSettings) { ApiSettingsStore.isConfigured(apiSettings) }
-    val compactProviderTag = remember(apiSettings.providerId) {
-        shortProviderTag(apiSettings.providerId)
+    val transcribedCount = remember(meetings) {
+        meetings.count { it.status == MeetingStatus.TRANSCRIBED }
     }
-    val modelShortLabel = remember(apiSettings.model) {
-        ApiSettingsStore.friendlyModelLabel(apiSettings.model)
-    }
-    val totalReadyDocs = remember(docsByMeeting) {
-        docsByMeeting.values.flatten().count { it.status == DocumentStatus.READY }
+    val totalDurationMs = remember(meetings) {
+        meetings.sumOf { it.durationMs.coerceAtLeast(0L) }
     }
     val filteredMeetings = remember(meetings, searchQuery) {
         val q = searchQuery.trim().lowercase()
@@ -144,67 +137,47 @@ fun HomeMeetingsScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            // Compact 360dp-safe floating header
-            Column {
+            // Unified Liquid Glass floating header (zero API-key nagging)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = DesignTokens.Grid2, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = DesignTokens.Grid2, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        StudioBrandEmblem()
-                        Column {
-                            Text(
-                                text = "Sổ Họp",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = palette.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "TINYASR · OFFLINE",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    letterSpacing = 0.8.sp
-                                ),
-                                color = palette.inkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        TelemetryChip(
-                            text = if (hasApiKey) compactProviderTag else "Gắn Key",
-                            dotColor = if (hasApiKey) palette.successText else palette.champagne,
-                            bgColor = if (hasApiKey) palette.successContainer else palette.champagneContainer,
-                            textColor = if (hasApiKey) palette.successText else palette.champagne,
-                            borderColor = if (hasApiKey) {
-                                palette.successText.copy(alpha = 0.35f)
-                            } else {
-                                palette.champagne.copy(alpha = 0.40f)
-                            },
-                            pulsing = hasApiKey,
-                            onClick = onOpenSettings
+                    StudioBrandEmblem()
+                    Column {
+                        Text(
+                            text = "Sổ Họp",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = palette.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        HairlineIconButton(
-                            icon = Icons.Outlined.Settings,
-                            contentDescription = "Cài đặt",
-                            onClick = onOpenSettings
+                        Text(
+                            text = "GHI ÂM & .MD NGOẠI TUYẾN",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                letterSpacing = 0.7.sp
+                            ),
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
+
+                LiquidGlassIconButton(
+                    icon = Icons.Outlined.Settings,
+                    contentDescription = "Cài đặt",
+                    badgeDotColor = if (hasApiKey) palette.successText else null,
+                    onClick = onOpenSettings
+                )
             }
 
             val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -216,77 +189,22 @@ fun HomeMeetingsScreen(
                 contentPadding = PaddingValues(
                     start = DesignTokens.Grid2,
                     end = DesignTokens.Grid2,
-                    top = DesignTokens.Grid2,
+                    top = 6.dp,
                     bottom = 112.dp + navBarBottom
                 ),
                 verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
             ) {
-                // Hero Acoustic Console (`Vaultic` viewfinder + `Windlass` waveform + `Overdrive` HUD)
+                // Hero Acoustic Console — pure offline-first telemetry
                 item {
                     HeroAcousticConsole(
                         recordingState = recordingState,
                         meetingsCount = meetings.size,
-                        readyDocsCount = totalReadyDocs,
-                        modelLabel = if (hasApiKey) modelShortLabel else "Chưa gắn"
+                        transcribedCount = transcribedCount,
+                        totalDurationLabel = formatCompactDuration(totalDurationMs)
                     )
                 }
 
-                // Zero-friction AI setup callout (shown only before API key is configured)
-                if (!hasApiKey) {
-                    item {
-                        SpecularCard(
-                            accentBorderColor = palette.champagne.copy(alpha = 0.55f),
-                            containerTopColor = palette.champagneContainer.copy(alpha = 0.90f),
-                            containerBottomColor = palette.surface,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(DesignTokens.Grid2),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Key,
-                                        contentDescription = null,
-                                        tint = palette.champagne,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "Sẵn sàng kết nối AI trong 10 giây",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = palette.ink
-                                    )
-                                }
-                                Text(
-                                    text = "Đã cấu hình sẵn 6 hãng AI (OpenCode Go, Gemini, DeepSeek, OpenAI, OpenRouter, Groq). Chỉ cần chọn hãng và dán API Key.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.inkSecondary
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .heightIn(min = DesignTokens.MinTouchTarget)
-                                        .widthIn(min = DesignTokens.MinTouchTarget)
-                                        .clip(RoundedCornerShape(DesignTokens.RadiusPill))
-                                        .background(palette.ctaPrimary)
-                                        .clickable(onClick = onOpenSettings)
-                                        .padding(horizontal = 20.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Gắn API Key",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = palette.onCtaPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Collapsible Pre-meeting Context Card
+                // Collapsible Pre-meeting Context Card (calm editorial panel)
                 item {
                     ContextInputCard(
                         expanded = contextExpanded,
@@ -373,6 +291,7 @@ fun HomeMeetingsScreen(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             placeholder = "Tìm cuộc họp, người tham dự, nội dung...",
+                            asGlassPill = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             leadingIcon = {
                                 Icon(
@@ -423,7 +342,7 @@ fun HomeMeetingsScreen(
                                 )
                                 Text(
                                     text = if (meetings.isEmpty()) {
-                                        "Chạm nút Ghi âm bên dưới để thu trực tiếp qua micro 16 kHz, hoặc Nhập tệp .m4a / .mp3 / .wav để gỡ băng ngoại tuyến."
+                                        "Chạm nút Ghi âm bên dưới để thu trực tiếp qua micro 16 kHz, hoặc Nhập tệp .m4a / .mp3 / .wav để gỡ băng và xuất tệp .md ngoại tuyến."
                                     } else {
                                         "Thử từ khóa khác hoặc xóa bộ lọc tìm kiếm."
                                     },
@@ -440,6 +359,7 @@ fun HomeMeetingsScreen(
                             meeting = meeting,
                             documents = docs,
                             onClick = { onOpenMeeting(meeting.id) },
+                            onQuickExportMarkdown = { onQuickExportMarkdown(meeting) },
                             onDelete = { deleteTarget = meeting }
                         )
                     }
@@ -447,7 +367,7 @@ fun HomeMeetingsScreen(
             }
         }
 
-        // Kestrel-inspired floating studio bottom dock with warm ambient under-glow
+        // Concentric Liquid Glass bottom capture dock
         FloatingStudioDock(
             recordingState = recordingState,
             onStartRecording = { onStartRecording(draftTitle, draftParticipants, draftTerms) },
@@ -464,7 +384,7 @@ fun HomeMeetingsScreen(
             title = { Text("Xóa cuộc họp?", color = palette.ink) },
             text = {
                 Text(
-                    "\"${target.title}\" cùng bản gỡ băng và các văn bản AI đã tạo sẽ bị xóa khỏi máy.",
+                    "\"${target.title}\" cùng bản gỡ băng và các văn bản đã tạo sẽ bị xóa khỏi máy.",
                     color = palette.inkSecondary
                 )
             },
@@ -499,8 +419,8 @@ fun HomeMeetingsScreen(
 private fun HeroAcousticConsole(
     recordingState: RecordingState,
     meetingsCount: Int,
-    readyDocsCount: Int,
-    modelLabel: String
+    transcribedCount: Int,
+    totalDurationLabel: String
 ) {
     val palette = SoHopTheme.palette
     val statusText = when {
@@ -533,7 +453,6 @@ private fun HeroAcousticConsole(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top HUD telemetry row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -560,7 +479,7 @@ private fun HeroAcousticConsole(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.widthIn(min = 8.dp))
                 Text(
                     text = "VI · BEAM-4",
                     style = MaterialTheme.typography.labelSmall,
@@ -570,7 +489,6 @@ private fun HeroAcousticConsole(
                 )
             }
 
-            // Center acoustic waveform stage
             AcousticWaveformCanvas(
                 isRecording = recordingState.isRecording,
                 level = recordingState.level,
@@ -579,7 +497,6 @@ private fun HeroAcousticConsole(
                     .height(58.dp)
             )
 
-            // Tabular chrono readout + dynamic subline
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -594,7 +511,7 @@ private fun HeroAcousticConsole(
                     style = MaterialTheme.typography.displayMedium.copy(
                         fontFeatureSettings = "tnum"
                     ),
-                    color = if (recordingState.isRecording) palette.ink else palette.ink.copy(alpha = 0.65f)
+                    color = if (recordingState.isRecording) palette.ink else palette.ink.copy(alpha = 0.68f)
                 )
                 Text(
                     text = if (recordingState.isRecording) {
@@ -603,7 +520,7 @@ private fun HeroAcousticConsole(
                     } else if (recordingState.isFinalizing) {
                         "Đang hoàn tất tệp WAV và khởi chạy gỡ băng..."
                     } else {
-                        "Âm thanh giữ kín trên máy · Gỡ băng ngoại tuyến"
+                        "Âm thanh giữ kín trên máy · Xuất .md ngoại tuyến"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.inkSecondary,
@@ -614,31 +531,29 @@ private fun HeroAcousticConsole(
 
             HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairlineStrong)
 
-            // Compact 3-cell telemetry strip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TelemetryMetricCell(
-                    label = "CUỘC HỌP",
+                    label = "PHIÊN HỌP",
                     value = meetingsCount.toString(),
                     valueColor = palette.ink,
-                    modifier = Modifier.weight(0.8f)
+                    modifier = Modifier.weight(1f)
                 )
                 VerticalHairline()
                 TelemetryMetricCell(
-                    label = "VĂN BẢN AI",
-                    value = readyDocsCount.toString(),
+                    label = "ĐÃ GỠ BĂNG",
+                    value = transcribedCount.toString(),
                     valueColor = palette.brandText,
-                    modifier = Modifier.weight(0.85f)
+                    modifier = Modifier.weight(1f)
                 )
                 VerticalHairline()
                 TelemetryMetricCell(
-                    label = "MODEL AI",
-                    value = modelLabel,
+                    label = "THỜI LƯỢNG",
+                    value = totalDurationLabel,
                     valueColor = palette.ink,
-                    isMono = false,
-                    modifier = Modifier.weight(1.35f)
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -650,12 +565,11 @@ private fun TelemetryMetricCell(
     label: String,
     value: String,
     valueColor: Color,
-    isMono: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val palette = SoHopTheme.palette
     Column(
-        modifier = modifier.padding(horizontal = 8.dp),
+        modifier = modifier.padding(horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -668,11 +582,10 @@ private fun TelemetryMetricCell(
         )
         Text(
             text = value,
-            style = if (isMono) {
-                MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace)
-            } else {
-                MaterialTheme.typography.labelLarge
-            },
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = FontFamily.Monospace,
+                fontFeatureSettings = "tnum"
+            ),
             color = valueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -763,17 +676,19 @@ private fun MeetingStudioCard(
     meeting: MeetingEntity,
     documents: List<MeetingDocumentEntity>,
     onClick: () -> Unit,
+    onQuickExportMarkdown: () -> Unit,
     onDelete: () -> Unit
 ) {
     val palette = SoHopTheme.palette
     val readyCount = documents.count { it.status == DocumentStatus.READY }
     val pendingNetwork = documents.any { it.status == DocumentStatus.PENDING_NETWORK }
+    val canExportRaw = meeting.status == MeetingStatus.TRANSCRIBED && meeting.transcriptText.isNotBlank()
 
     val signatureColor = when (meeting.status) {
         MeetingStatus.RECORDING -> palette.accentRecord
         MeetingStatus.TRANSCRIBING -> palette.champagne
         MeetingStatus.FAILED -> palette.accentText
-        MeetingStatus.TRANSCRIBED -> if (readyCount > 0) palette.brand else palette.inkSecondary
+        MeetingStatus.TRANSCRIBED -> palette.brand
     }
 
     SpecularCard(
@@ -783,7 +698,7 @@ private fun MeetingStudioCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(DesignTokens.Grid2),
+                .padding(start = DesignTokens.Grid2, end = 6.dp, top = 14.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -825,16 +740,32 @@ private fun MeetingStudioCard(
                         )
                     }
                 }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(DesignTokens.MinTouchTarget)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Xóa",
-                        tint = palette.inkSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (canExportRaw) {
+                        IconButton(
+                            onClick = onQuickExportMarkdown,
+                            modifier = Modifier.size(DesignTokens.MinTouchTarget)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Download,
+                                contentDescription = "Tải tệp .md thô",
+                                tint = palette.brandText,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(DesignTokens.MinTouchTarget)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Xóa",
+                            tint = palette.inkSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
@@ -842,7 +773,8 @@ private fun MeetingStudioCard(
                 Text(
                     text = "Đã tự phục hồi sau khi tiến trình bị ngắt giữa chừng",
                     style = MaterialTheme.typography.labelMedium,
-                    color = palette.warningText
+                    color = palette.warningText,
+                    modifier = Modifier.padding(end = 10.dp)
                 )
             }
 
@@ -853,12 +785,14 @@ private fun MeetingStudioCard(
                     trackColor = palette.brandContainer,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(end = 10.dp)
                         .height(3.dp)
                         .clip(RoundedCornerShape(DesignTokens.RadiusPill))
                 )
             }
 
             Row(
+                modifier = Modifier.padding(end = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -897,7 +831,7 @@ private fun MeetingStudioCard(
                             )
                         } else {
                             TelemetryChip(
-                                text = "ĐÃ GỠ BĂNG",
+                                text = "SẴN SÀNG .MD",
                                 bgColor = palette.brandContainer,
                                 textColor = palette.brandText,
                                 dotColor = palette.brand
@@ -934,223 +868,115 @@ private fun FloatingStudioDock(
     modifier: Modifier = Modifier
 ) {
     val palette = SoHopTheme.palette
-    val dockShape = RoundedCornerShape(DesignTokens.RadiusDock)
     val glowColor = if (recordingState.isRecording) {
-        palette.accentRecord.copy(alpha = if (palette.isDark) 0.28f else 0.16f)
+        palette.accentRecord
     } else {
         palette.glowWarm
     }
 
-    Box(
+    LiquidGlassDock(
+        glowColor = glowColor,
+        accentRim = if (recordingState.isRecording) palette.accentRecord else null,
+        shape = RoundedCornerShape(DesignTokens.RadiusPill),
         modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glowColor, Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.92f),
-                        radius = size.width * 0.65f
-                    )
-                )
-            }
     ) {
-        SpecularCard(
-            shape = dockShape,
-            containerTopColor = palette.surfaceTop.copy(alpha = 0.96f),
-            containerBottomColor = palette.surfaceDock.copy(alpha = 0.98f),
-            accentBorderColor = if (recordingState.isRecording) {
-                palette.accentRecord.copy(alpha = 0.55f)
-            } else {
-                palette.specularBorder
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            if (recordingState.isRecording) {
+        if (recordingState.isRecording) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        PulsingBeacon(color = palette.accentRecord, active = true, size = 9.dp)
-                        Column {
-                            Text(
-                                text = RecordingForegroundService.formatElapsed(recordingState.elapsedMs),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = palette.ink
-                            )
-                            Text(
-                                text = recordingState.title.ifBlank { "Đang thu âm" },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.inkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Kestrel signature luminous ivory/obsidian Stop pill
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = DesignTokens.MinTouchTarget)
-                            .widthIn(min = DesignTokens.MinTouchTarget)
-                            .clip(RoundedCornerShape(DesignTokens.RadiusPill))
-                            .background(palette.ctaPrimary)
-                            .clickable(onClick = onStopRecording)
-                            .padding(horizontal = 20.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Stop,
-                                contentDescription = "Dừng ghi âm",
-                                tint = palette.accentRecord,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Dừng",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = palette.onCtaPrimary
-                            )
-                        }
-                    }
-                }
-            } else if (recordingState.isFinalizing) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    PulsingBeacon(color = palette.champagne, active = true, size = 9.dp)
-                    Column(modifier = Modifier.weight(1f)) {
+                    PulsingBeacon(color = palette.accentRecord, active = true, size = 9.dp)
+                    Column {
                         Text(
-                            text = "Đang đóng gói bản ghi âm...",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = RecordingForegroundService.formatElapsed(recordingState.elapsedMs),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = palette.ink
                         )
                         Text(
-                            text = "Vui lòng đợi giây lát trước khi bắt đầu phiên mới",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.inkSecondary
+                            text = recordingState.title.ifBlank { "Đang thu âm" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    // Secondary Import Pill
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = DesignTokens.MinTouchTarget)
-                            .widthIn(min = DesignTokens.MinTouchTarget)
-                            .clip(RoundedCornerShape(DesignTokens.RadiusPill))
-                            .background(palette.surfaceSubtle)
-                            .border(
-                                DesignTokens.Hairline,
-                                palette.hairlineStrong,
-                                RoundedCornerShape(DesignTokens.RadiusPill)
-                            )
-                            .clickable(onClick = onImportAudio)
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AudioFile,
-                                contentDescription = "Nhập tệp âm thanh",
-                                tint = palette.ink,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Nhập tệp",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = palette.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
 
-                    // Primary Coral-Glowing Precision Capture CTA
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = DesignTokens.MinTouchTarget)
-                            .widthIn(min = DesignTokens.MinTouchTarget)
-                            .clip(RoundedCornerShape(DesignTokens.RadiusPill))
-                            .background(palette.accentRecord)
-                            .border(
-                                DesignTokens.Hairline,
-                                Color.White.copy(alpha = 0.22f),
-                                RoundedCornerShape(DesignTokens.RadiusPill)
-                            )
-                            .clickable(onClick = onStartRecording)
-                            .padding(horizontal = 22.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .background(Color.White.copy(alpha = 0.16f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Mic,
-                                    contentDescription = "Bắt đầu ghi âm",
-                                    tint = palette.onAccent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            Text(
-                                text = "Ghi âm",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = palette.onAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                LiquidGlassCapsuleButton(
+                    label = "Dừng",
+                    icon = Icons.Outlined.Stop,
+                    luminousFillColor = palette.ctaPrimary,
+                    contentColor = palette.onCtaPrimary,
+                    onClick = onStopRecording
+                )
+            }
+        } else if (recordingState.isFinalizing) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                PulsingBeacon(color = palette.champagne, active = true, size = 9.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Đang đóng gói bản ghi âm...",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.ink
+                    )
+                    Text(
+                        text = "Vui lòng đợi giây lát trước khi bắt đầu phiên mới",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.inkSecondary
+                    )
                 }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LiquidGlassCapsuleButton(
+                    label = "Nhập tệp",
+                    icon = Icons.Outlined.AudioFile,
+                    onClick = onImportAudio,
+                    modifier = Modifier.weight(1f)
+                )
+
+                LiquidGlassCapsuleButton(
+                    label = "Ghi âm",
+                    icon = Icons.Outlined.Mic,
+                    luminousFillColor = palette.accentRecord,
+                    contentColor = palette.onAccent,
+                    onClick = onStartRecording,
+                    modifier = Modifier.weight(1.15f)
+                )
             }
         }
     }
 }
 
-private fun shortProviderTag(providerId: String): String = when (providerId) {
-    "opencode-go" -> "Go"
-    "gemini" -> "Gemini"
-    "deepseek" -> "DeepSeek"
-    "openai" -> "OpenAI"
-    "openrouter" -> "Router"
-    "groq" -> "Groq"
-    else -> "Riêng"
+private fun formatCompactDuration(totalMs: Long): String {
+    val totalMinutes = (totalMs / 60_000L).coerceAtLeast(0L)
+    if (totalMinutes < 60L) return "${totalMinutes}p"
+    val hours = totalMinutes / 60L
+    val mins = totalMinutes % 60L
+    return if (mins == 0L) "${hours}g" else "${hours}g${mins}p"
 }
 
 private fun formatDate(epochMs: Long): String {

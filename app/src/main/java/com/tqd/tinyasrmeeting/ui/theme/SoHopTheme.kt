@@ -23,9 +23,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.tqd.tinyasrmeeting.data.llm.GlassStyle
 import com.tqd.tinyasrmeeting.data.llm.ThemeMode
 
 val LocalSoHopPalette = staticCompositionLocalOf { DesignTokens.Dark }
+val LocalGlassStyle = staticCompositionLocalOf { GlassStyle.LIQUID }
 
 private val SoHopTypography = Typography(
     displayMedium = TextStyle(
@@ -95,6 +97,11 @@ object SoHopTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalSoHopPalette.current
+
+    val glassStyle: GlassStyle
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalGlassStyle.current
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -106,6 +113,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 fun SoHopAppTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
+    glassStyle: GlassStyle = GlassStyle.LIQUID,
     content: @Composable () -> Unit
 ) {
     val useDark = when (themeMode) {
@@ -179,7 +187,10 @@ fun SoHopAppTheme(
         )
     }
 
-    CompositionLocalProvider(LocalSoHopPalette provides palette) {
+    CompositionLocalProvider(
+        LocalSoHopPalette provides palette,
+        LocalGlassStyle provides glassStyle
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = SoHopTypography,

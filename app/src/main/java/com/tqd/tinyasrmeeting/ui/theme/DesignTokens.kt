@@ -4,15 +4,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * Obsidian Acoustic Studio design tokens synthesized from the top 5 Qiaomu UI Learn
- * references quantitatively filtered by `gemini-decisions`:
- * - Kestrel — Voice (7.48/9): deep obsidian stage, specular hairline dock, warm under-glow, ivory CTA
- * - Overdrive Audio (7.20/9): precision segmented level meters & restrained monospace telemetry
- * - Windlass Studio (7.04/9): symmetric centerline pill-dot waveform & coral REC pulse
- * - Vaultic (6.93/9): L-shaped viewfinder corner brackets, signal teal badges, warm stone light mode
- * - Almanac (6.84/9): carbon-obsidian layered surfaces, warm-ivory hairlines, micro-bar signatures
+ * Liquid Glass + Editorial Minimalism design tokens synthesized from Qiaomu UI Learn
+ * (`liquid-glass`, `vibrancy`, `minimalism`, `toolbar`, `tabs`) and `liquid-glass-ui`:
+ * - Glass is reserved strictly for floating control layers (top icon capsules, sliding glass
+ *   lens tabs, floating concentric bottom docks, glass search pill).
+ * - Content panels, meeting rows, transcripts, and Settings forms stay calm and high-contrast.
+ * - Multi-orb ambient silk meshes behind the viewport give clear glass luminance to refract.
  *
- * All foreground/background pairs are verified WCAG AA (>= 4.5:1) by DesignTokensContrastTest.
+ * All foreground/background pairs — including alpha-composited Liquid Glass layers over both
+ * `canvas` and `surface` — are verified WCAG AA (>= 4.5:1) by DesignTokensContrastTest.
  */
 object DesignTokens {
     val GridHalf = 4.dp
@@ -28,6 +28,7 @@ object DesignTokens {
     val RadiusControl = 12.dp
     val RadiusChip = 8.dp
     val RadiusDock = 24.dp
+    val RadiusGlassDock = 28.dp
     val RadiusPill = 999.dp
 
     const val BRAND_TEAL_DARK_HEX = 0xFF38D9B9L
@@ -42,10 +43,18 @@ object DesignTokens {
         val surfaceTop: Color,
         val surfaceSubtle: Color,
         val surfaceDock: Color,
+        val glassTop: Color,
+        val glassBottom: Color,
+        val glassLensTop: Color,
+        val glassLensBottom: Color,
+        val glassRimBright: Color,
+        val glassRimChromatic: Color,
+        val glassSheen: Color,
         val specularBorder: Color,
         val hairline: Color,
         val hairlineStrong: Color,
         val glowBrand: Color,
+        val glowSapphire: Color,
         val glowWarm: Color,
         val brand: Color,
         val onBrand: Color,
@@ -69,73 +78,89 @@ object DesignTokens {
         val warningContainer: Color
     )
 
-    // Obsidian Acoustic Studio (Dark — Default)
+    // Midnight Obsidian Glass (Dark — Default)
     val Dark = Palette(
         isDark = true,
-        canvas = Color(0xFF0B0A0C),
-        surface = Color(0xFF141316),
-        surfaceTop = Color(0xFF1A181D),
-        surfaceSubtle = Color(0xFF1D1B21),
-        surfaceDock = Color(0xFF18161C),
-        specularBorder = Color(0x24F4F1EC),
-        hairline = Color(0x14F4F1EC),
-        hairlineStrong = Color(0x24F4F1EC),
-        glowBrand = Color(0x2638D9B9),
-        glowWarm = Color(0x2EE4AD62),
+        canvas = Color(0xFF07090D),
+        surface = Color(0xFF101319),
+        surfaceTop = Color(0xFF161B23),
+        surfaceSubtle = Color(0xFF1A202B),
+        surfaceDock = Color(0xFF121720),
+        glassTop = Color(0xD81D2532),
+        glassBottom = Color(0xEB10151E),
+        glassLensTop = Color(0xE8242F40),
+        glassLensBottom = Color(0xF218202D),
+        glassRimBright = Color(0x59FFFFFF),
+        glassRimChromatic = Color(0x3366F0D8),
+        glassSheen = Color(0x22FFFFFF),
+        specularBorder = Color(0x2BFFFFFF),
+        hairline = Color(0x16FFFFFF),
+        hairlineStrong = Color(0x26FFFFFF),
+        glowBrand = Color(0x2938D9B9),
+        glowSapphire = Color(0x224F86FF),
+        glowWarm = Color(0x26E8B86D),
         brand = Color(BRAND_TEAL_DARK_HEX),
-        onBrand = Color(0xFF071A16),
-        brandContainer = Color(0xFF0F2924),
-        brandText = Color(0xFF5EEAD4),
-        champagne = Color(0xFFE4AD62),
-        champagneContainer = Color(0xFF292014),
-        ctaPrimary = Color(0xFFF4F1EC),
-        onCtaPrimary = Color(0xFF111013),
-        ink = Color(0xFFF4F1EC),
-        inkSecondary = Color(0xFFA6A09B),
-        inkTertiary = Color(0xFF908A84),
-        onInk = Color(0xFF0B0A0C),
+        onBrand = Color(0xFF051814),
+        brandContainer = Color(0xFF0C2622),
+        brandText = Color(0xFF66F0D8),
+        champagne = Color(0xFFE8B86D),
+        champagneContainer = Color(0xFF281F12),
+        ctaPrimary = Color(0xFFF5F7FA),
+        onCtaPrimary = Color(0xFF0B0E14),
+        ink = Color(0xFFF5F7FA),
+        inkSecondary = Color(0xFFA8B1C2),
+        inkTertiary = Color(0xFF8C96A8),
+        onInk = Color(0xFF07090D),
         accentRecord = Color(RECORD_CORAL_DARK_HEX),
-        accentText = Color(0xFFFF8A8E),
-        accentContainer = Color(0xFF331215),
+        accentText = Color(0xFFFF9296),
+        accentContainer = Color(0xFF311216),
         onAccent = Color(0xFFFFFFFF),
-        successText = Color(0xFF4ADE9B),
-        successContainer = Color(0xFF0D281D),
-        warningText = Color(0xFFF2B866),
-        warningContainer = Color(0xFF2B1F0F)
+        successText = Color(0xFF52E5A8),
+        successContainer = Color(0xFF0B271D),
+        warningText = Color(0xFFF4BF72),
+        warningContainer = Color(0xFF2B2010)
     )
 
-    // Warm Stone Studio (Light — Vaultic + Windlass)
+    // Luminous Pearl Glass (Light)
     val Light = Palette(
         isDark = false,
-        canvas = Color(0xFFF2EFE8),
-        surface = Color(0xFFFCFBF8),
+        canvas = Color(0xFFEEF2F7),
+        surface = Color(0xFFFBFCFE),
         surfaceTop = Color(0xFFFFFFFF),
-        surfaceSubtle = Color(0xFFE8E3D8),
-        surfaceDock = Color(0xFFFAF8F4),
+        surfaceSubtle = Color(0xFFE3E9F1),
+        surfaceDock = Color(0xFFF5F8FC),
+        glassTop = Color(0xEBF8FBFF),
+        glassBottom = Color(0xE0EAF0F8),
+        glassLensTop = Color(0xFAFFFFFF),
+        glassLensBottom = Color(0xF0F1F6FC),
+        glassRimBright = Color(0xEBFFFFFF),
+        glassRimChromatic = Color(0x330D7A6E),
+        glassSheen = Color(0x7AFFFFFF),
         specularBorder = Color(0xFFFFFFFF),
-        hairline = Color(0x1A161513),
-        hairlineStrong = Color(0x29161513),
-        glowBrand = Color(0x1A0D7A6E),
-        glowWarm = Color(0x1F87510C),
+        hairline = Color(0x1810151E),
+        hairlineStrong = Color(0x2610151E),
+        glowBrand = Color(0x220D7A6E),
+        glowSapphire = Color(0x1C3B82F6),
+        glowWarm = Color(0x1FD4A359),
         brand = Color(BRAND_TEAL_LIGHT_HEX),
         onBrand = Color(0xFFFFFFFF),
-        brandContainer = Color(0xFFDFF1EC),
-        brandText = Color(0xFF095C53),
-        champagne = Color(0xFF87510C),
-        champagneContainer = Color(0xFFF6ECD9),
-        ctaPrimary = Color(0xFF161513),
-        onCtaPrimary = Color(0xFFFCFBF8),
-        ink = Color(0xFF161513),
-        inkSecondary = Color(0xFF57524A),
-        inkTertiary = Color(0xFF625C53),
-        onInk = Color(0xFFFCFBF8),
+        brandContainer = Color(0xFFD9F0EB),
+        brandText = Color(0xFF07574E),
+        champagne = Color(0xFF854E09),
+        champagneContainer = Color(0xFFF6EBD7),
+        ctaPrimary = Color(0xFF10151E),
+        onCtaPrimary = Color(0xFFFAFCFF),
+        ink = Color(0xFF10151E),
+        inkSecondary = Color(0xFF4C5667),
+        inkTertiary = Color(0xFF5B6678),
+        onInk = Color(0xFFFBFCFE),
         accentRecord = Color(RECORD_CORAL_LIGHT_HEX),
-        accentText = Color(0xFFA8291E),
+        accentText = Color(0xFFA6261B),
         accentContainer = Color(0xFFFDECE9),
         onAccent = Color(0xFFFFFFFF),
-        successText = Color(0xFF0B6B51),
-        successContainer = Color(0xFFE1F4EC),
-        warningText = Color(0xFF8C5311),
-        warningContainer = Color(0xFFFBF0DC)
+        successText = Color(0xFF09664C),
+        successContainer = Color(0xFFDEF3EB),
+        warningText = Color(0xFF874E0D),
+        warningContainer = Color(0xFFFBF0DA)
     )
 }

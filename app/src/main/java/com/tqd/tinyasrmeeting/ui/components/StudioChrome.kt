@@ -2,6 +2,7 @@ package com.tqd.tinyasrmeeting.ui.components
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -12,16 +13,23 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +63,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
@@ -62,13 +72,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tqd.tinyasrmeeting.data.llm.GlassStyle
 import com.tqd.tinyasrmeeting.ui.theme.DesignTokens
 import com.tqd.tinyasrmeeting.ui.theme.SoHopTheme
 import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Full-screen atmospheric studio canvas with a soft top radial spotlight (Kestrel motif).
+ * Full-screen atmospheric refraction silk mesh behind the viewport so Liquid Glass
+ * controls visibly bend subtle cool/warm luminance instead of turning flat grey.
  */
 @Composable
 fun StudioBackdrop(
@@ -77,31 +89,51 @@ fun StudioBackdrop(
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = SoHopTheme.palette
-    val spotColor = if (isRecording) {
-        palette.accentRecord.copy(alpha = if (palette.isDark) 0.16f else 0.10f)
-    } else {
-        palette.glowBrand
+    val glassStyle = SoHopTheme.glassStyle
+    val intensity = when (glassStyle) {
+        GlassStyle.LIQUID -> 1.0f
+        GlassStyle.SUBTLE -> 0.55f
+        GlassStyle.OFF -> 0.22f
     }
+    val topOrb = if (isRecording) {
+        palette.accentRecord.copy(alpha = (if (palette.isDark) 0.20f else 0.13f) * intensity)
+    } else {
+        palette.glowBrand.copy(alpha = palette.glowBrand.alpha * intensity)
+    }
+    val sideOrb = if (isRecording) {
+        palette.champagne.copy(alpha = (if (palette.isDark) 0.14f else 0.08f) * intensity)
+    } else {
+        palette.glowSapphire.copy(alpha = palette.glowSapphire.alpha * intensity)
+    }
+    val warmOrb = palette.glowWarm.copy(alpha = palette.glowWarm.alpha * intensity)
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(palette.canvas)
             .drawBehind {
+                // Top-center primary aurora orb
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(spotColor, Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.04f),
-                        radius = size.width * 0.95f
+                        colors = listOf(topOrb, Color.Transparent),
+                        center = Offset(size.width * 0.50f, size.height * 0.03f),
+                        radius = size.width * 0.96f
                     )
                 )
+                // Mid-left sapphire refraction orb
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            palette.glowWarm.copy(alpha = if (palette.isDark) 0.10f else 0.06f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.88f, size.height * 0.86f),
-                        radius = size.width * 0.72f
+                        colors = listOf(sideOrb, Color.Transparent),
+                        center = Offset(size.width * 0.10f, size.height * 0.42f),
+                        radius = size.width * 0.85f
+                    )
+                )
+                // Bottom-right warm champagne counter-orb (feeds the bottom Liquid Glass dock)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(warmOrb, Color.Transparent),
+                        center = Offset(size.width * 0.86f, size.height * 0.90f),
+                        radius = size.width * 0.82f
                     )
                 )
             },
@@ -110,7 +142,408 @@ fun StudioBackdrop(
 }
 
 /**
- * Vertical-gradient obsidian/stone card framed by a 1dp top-lit specular hairline rim.
+ * Authentic Apple Liquid Glass surface reserved STRICTLY for floating control layers:
+ * toolbars, segmented lens tracks, capsule docks, search pills, and icon action buttons.
+ *
+ * Honours user-selected [GlassStyle] (`LIQUID` / `SUBTLE` / `OFF`) for Reduced Transparency,
+ * renders inner specular sheen + diagonal chromatic rim, and applies tactile spring press
+ * scale solely in the graphics layer phase (zero idle animation loops).
+ */
+@Composable
+fun LiquidGlassSurface(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(DesignTokens.RadiusPill),
+    accentTint: Color? = null,
+    borderWidth: Dp = DesignTokens.Hairline,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val palette = SoHopTheme.palette
+    val glassStyle = SoHopTheme.glassStyle
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scaleState = animateFloatAsState(
+        targetValue = if (pressed && onClick != null && enabled) 0.968f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "glass_press_scale"
+    )
+
+    val baseTopFill: Color
+    val baseBottomFill: Color
+    val tintWashAlpha: Float
+    val rimTopLeft: Color
+    val rimBottomRight: Color
+    val sheenAlpha: Float
+
+    when (glassStyle) {
+        GlassStyle.LIQUID -> {
+            baseTopFill = palette.glassTop
+            baseBottomFill = palette.glassBottom
+            tintWashAlpha = if (palette.isDark) 0.10f else 0.06f
+            rimTopLeft = accentTint?.copy(alpha = 0.65f) ?: palette.glassRimBright
+            rimBottomRight = accentTint?.copy(alpha = 0.30f) ?: palette.glassRimChromatic
+            sheenAlpha = 1f
+        }
+        GlassStyle.SUBTLE -> {
+            baseTopFill = palette.surfaceTop.copy(alpha = 0.94f)
+            baseBottomFill = palette.surface.copy(alpha = 0.96f)
+            tintWashAlpha = if (palette.isDark) 0.07f else 0.05f
+            rimTopLeft = accentTint?.copy(alpha = 0.48f) ?: palette.specularBorder
+            rimBottomRight = palette.hairlineStrong
+            sheenAlpha = 0.45f
+        }
+        GlassStyle.OFF -> {
+            baseTopFill = palette.surfaceTop
+            baseBottomFill = palette.surface
+            tintWashAlpha = if (palette.isDark) 0.06f else 0.04f
+            rimTopLeft = accentTint?.copy(alpha = 0.48f) ?: palette.hairlineStrong
+            rimBottomRight = palette.hairline
+            sheenAlpha = 0f
+        }
+    }
+
+    val clickableMod = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            role = Role.Button,
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                if (onClick != null) {
+                    val s = scaleState.value
+                    scaleX = s
+                    scaleY = s
+                }
+            }
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(baseTopFill, baseBottomFill)), shape)
+            .drawBehind {
+                if (accentTint != null && tintWashAlpha > 0f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                accentTint.copy(alpha = tintWashAlpha),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                }
+                if (sheenAlpha > 0f) {
+                    // Inner concave top-edge specular crescent highlight
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                palette.glassSheen.copy(alpha = palette.glassSheen.alpha * sheenAlpha),
+                                Color.Transparent
+                            ),
+                            startY = 0f,
+                            endY = size.height * 0.46f
+                        )
+                    )
+                    // Subtle lower edge counter-caustic bounce
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                palette.glassRimChromatic.copy(alpha = palette.glassRimChromatic.alpha * 0.45f * sheenAlpha)
+                            ),
+                            startY = size.height * 0.65f,
+                            endY = size.height
+                        )
+                    )
+                }
+            }
+            .border(
+                width = borderWidth,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        rimTopLeft,
+                        palette.hairline,
+                        rimBottomRight
+                    )
+                ),
+                shape = shape
+            )
+            .then(clickableMod),
+        content = content
+    )
+}
+
+/**
+ * Floating concentric Liquid Glass bottom dock with a soft ambient aura underneath.
+ */
+@Composable
+fun LiquidGlassDock(
+    modifier: Modifier = Modifier,
+    glowColor: Color? = null,
+    accentRim: Color? = null,
+    shape: Shape = RoundedCornerShape(DesignTokens.RadiusGlassDock),
+    content: @Composable BoxScope.() -> Unit
+) {
+    val palette = SoHopTheme.palette
+    val glassStyle = SoHopTheme.glassStyle
+    val resolvedGlow = glowColor ?: palette.glowBrand
+    val auraAlpha = when (glassStyle) {
+        GlassStyle.LIQUID -> if (palette.isDark) 0.42f else 0.24f
+        GlassStyle.SUBTLE -> if (palette.isDark) 0.22f else 0.14f
+        GlassStyle.OFF -> 0f
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .drawBehind {
+                if (auraAlpha > 0f) {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(resolvedGlow.copy(alpha = auraAlpha), Color.Transparent),
+                            center = Offset(size.width * 0.5f, size.height * 0.90f),
+                            radius = size.width * 0.68f
+                        )
+                    )
+                }
+            }
+    ) {
+        LiquidGlassSurface(
+            shape = shape,
+            accentTint = accentRim,
+            modifier = Modifier.fillMaxWidth(),
+            content = content
+        )
+    }
+}
+
+/**
+ * Circular Liquid Glass icon button maintaining a strict 48×48dp touch target.
+ * Optionally renders a crisp status [badgeDotColor] (e.g. subtle emerald dot when AI is enabled).
+ */
+@Composable
+fun LiquidGlassIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color? = null,
+    badgeDotColor: Color? = null
+) {
+    val palette = SoHopTheme.palette
+    Box(
+        modifier = modifier
+            .size(DesignTokens.MinTouchTarget)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        LiquidGlassSurface(
+            shape = CircleShape,
+            modifier = Modifier.size(42.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint ?: palette.ink,
+                modifier = Modifier
+                    .size(19.dp)
+                    .align(Alignment.Center)
+            )
+            if (badgeDotColor != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp)
+                        .size(7.dp)
+                        .background(badgeDotColor, CircleShape)
+                        .border(1.dp, palette.surface, CircleShape)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Shared floating Liquid Glass capsule grouping related icon-only actions
+ * separated by a hairline (per `liquid-glass-ui`: avoid melting separate glass buttons < 8dp apart).
+ */
+@Composable
+fun LiquidGlassActionGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(DesignTokens.RadiusPill),
+        modifier = modifier.heightIn(min = DesignTokens.MinTouchTarget)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            content = content
+        )
+    }
+}
+
+@Composable
+fun LiquidGlassActionGroupItem(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color? = null,
+    enabled: Boolean = true
+) {
+    val palette = SoHopTheme.palette
+    Box(
+        modifier = modifier
+            .size(DesignTokens.MinTouchTarget)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) (tint ?: palette.ink) else palette.inkTertiary,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
+
+/**
+ * Uniform 48dp capsule button for Liquid Glass floating docks.
+ * Use [luminousFillColor] ONLY for the single primary call to action on a row/screen.
+ */
+@Composable
+fun LiquidGlassCapsuleButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    luminousFillColor: Color? = null,
+    contentColor: Color? = null,
+    accentTint: Color? = null,
+    enabled: Boolean = true
+) {
+    val palette = SoHopTheme.palette
+    val resolvedFg = contentColor ?: if (luminousFillColor != null) palette.onBrand else palette.ink
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scaleState = animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.968f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "capsule_press_scale"
+    )
+    val pillShape = RoundedCornerShape(DesignTokens.RadiusPill)
+
+    if (luminousFillColor != null) {
+        Box(
+            modifier = modifier
+                .heightIn(min = DesignTokens.MinTouchTarget)
+                .widthIn(min = DesignTokens.MinTouchTarget)
+                .graphicsLayer {
+                    val s = scaleState.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(pillShape)
+                .background(luminousFillColor.copy(alpha = if (enabled) 1f else 0.55f), pillShape)
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                            startY = 0f,
+                            endY = size.height * 0.50f
+                        )
+                    )
+                }
+                .border(
+                    width = DesignTokens.Hairline,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.34f), Color.Transparent)
+                    ),
+                    shape = pillShape
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick
+                )
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = resolvedFg,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = resolvedFg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    } else {
+        LiquidGlassSurface(
+            shape = pillShape,
+            accentTint = accentTint,
+            enabled = enabled,
+            onClick = onClick,
+            modifier = modifier
+                .heightIn(min = DesignTokens.MinTouchTarget)
+                .widthIn(min = DesignTokens.MinTouchTarget)
+        ) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = resolvedFg,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = resolvedFg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Calm editorial content card framed by a refined 1dp hairline rim.
+ * Used for meeting rows, transcripts, MarkdownReader, and Settings panels so long-form
+ * reading stays razor sharp while floating controls shine in Liquid Glass.
  */
 @Composable
 fun SpecularCard(
@@ -160,8 +593,8 @@ fun SpecularCard(
 }
 
 /**
- * Hero acoustic console card combining SpecularCard with L-shaped viewfinder corner brackets
- * (`Vaultic` motif) and an internal clipped radial stage glow (`Kestrel` motif).
+ * Hero acoustic console card combining calm editorial SpecularCard with L-shaped viewfinder
+ * corner brackets and an internal clipped radial stage glow.
  */
 @Composable
 fun ViewfinderStageCard(
@@ -172,9 +605,9 @@ fun ViewfinderStageCard(
     val palette = SoHopTheme.palette
     val shape = RoundedCornerShape(DesignTokens.RadiusCard)
     val bracketColor = if (isRecording) {
-        palette.accentRecord.copy(alpha = 0.78f)
+        palette.accentRecord.copy(alpha = 0.80f)
     } else {
-        palette.brand.copy(alpha = 0.60f)
+        palette.brand.copy(alpha = 0.56f)
     }
     val innerGlow = if (isRecording) {
         palette.accentRecord.copy(alpha = if (palette.isDark) 0.16f else 0.09f)
@@ -185,13 +618,13 @@ fun ViewfinderStageCard(
     SpecularCard(
         modifier = modifier,
         shape = shape,
-        accentBorderColor = if (isRecording) palette.accentRecord.copy(alpha = 0.45f) else palette.specularBorder,
+        accentBorderColor = if (isRecording) palette.accentRecord.copy(alpha = 0.48f) else palette.specularBorder,
         innerUnderlay = {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(innerGlow, Color.Transparent),
                     center = Offset(size.width * 0.5f, size.height * 0.36f),
-                    radius = size.width * 0.65f
+                    radius = size.width * 0.68f
                 )
             )
         },
@@ -217,7 +650,7 @@ fun ViewfinderStageCard(
 }
 
 /**
- * Symmetric 28-bar centerline capsule waveform visualizer (`Windlass` + `Overdrive Audio`).
+ * Symmetric 28-bar centerline capsule waveform visualizer.
  * Only ticks an infinite phase loop while [isRecording] is true, and reads animation states
  * strictly inside the Canvas draw block to avoid per-frame recomposition.
  */
@@ -244,7 +677,6 @@ fun AcousticWaveformCanvas(
         val phase = phaseState?.value ?: 0.65f
         val smoothLevel = smoothLevelState.value
 
-        // Subtle centerline axis
         drawLine(
             color = palette.hairlineStrong,
             start = Offset(0f, midY),
@@ -253,7 +685,7 @@ fun AcousticWaveformCanvas(
         )
 
         for (i in 0 until barCount) {
-            val norm = (i.toFloat() / (barCount - 1)) * 2f - 1f // -1..1
+            val norm = (i.toFloat() / (barCount - 1)) * 2f - 1f
             val envelope = (1f - norm * norm * 0.72f).coerceIn(0.22f, 1f)
             val ripple = abs(sin(phase + i * 0.48f))
             val harmonic = abs(sin(phase * 1.4f - i * 0.27f))
@@ -277,7 +709,7 @@ fun AcousticWaveformCanvas(
                 }
             } else {
                 if (i in 10..17) {
-                    palette.brand.copy(alpha = 0.72f)
+                    palette.brand.copy(alpha = 0.74f)
                 } else {
                     palette.inkTertiary.copy(alpha = 0.58f)
                 }
@@ -308,7 +740,7 @@ private fun rememberWavePhaseState(): State<Float> {
 }
 
 /**
- * Compact 5-bar deterministic equalizer thumbnail inside a dark squircle (`Almanac` motif).
+ * Compact 5-bar deterministic equalizer thumbnail inside a tonal squircle.
  */
 @Composable
 fun MicroBarSignature(
@@ -357,26 +789,20 @@ fun MicroBarSignature(
 }
 
 /**
- * Minimalist custom studio logo emblem (5-bar acoustic crest + champagne peak dot).
+ * Minimalist Liquid Glass brand emblem (5-bar acoustic crest + champagne peak dot).
  */
 @Composable
 fun StudioBrandEmblem(modifier: Modifier = Modifier) {
     val palette = SoHopTheme.palette
-    Box(
-        modifier = modifier
-            .size(36.dp)
-            .background(
-                Brush.verticalGradient(listOf(palette.surfaceTop, palette.surfaceSubtle)),
-                RoundedCornerShape(10.dp)
-            )
-            .border(
-                DesignTokens.Hairline,
-                Brush.verticalGradient(listOf(palette.specularBorder, palette.hairline)),
-                RoundedCornerShape(10.dp)
-            ),
-        contentAlignment = Alignment.Center
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.size(38.dp)
     ) {
-        Canvas(modifier = Modifier.size(20.dp)) {
+        Canvas(
+            modifier = Modifier
+                .size(20.dp)
+                .align(Alignment.Center)
+        ) {
             val bars = listOf(0.38f, 0.68f, 0.92f, 0.56f, 0.34f)
             val gap = 2.dp.toPx()
             val bw = (size.width - gap * 4) / 5f
@@ -400,7 +826,8 @@ fun StudioBrandEmblem(modifier: Modifier = Modifier) {
 }
 
 /**
- * Sleek dark-glass hairline input replacing bulky stock OutlinedTextField.
+ * Sleek studio input. Set [asGlassPill] = true for floating search bars (Liquid Glass control layer);
+ * keep false for dense form inputs inside Settings and dialogs.
  */
 @Composable
 fun StudioTextField(
@@ -410,13 +837,18 @@ fun StudioTextField(
     modifier: Modifier = Modifier,
     label: String? = null,
     singleLine: Boolean = true,
+    asGlassPill: Boolean = false,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null
 ) {
     val palette = SoHopTheme.palette
+    val glassStyle = SoHopTheme.glassStyle
     var focused by remember { mutableStateOf(false) }
+    val fieldShape = RoundedCornerShape(
+        if (asGlassPill) DesignTokens.RadiusPill else DesignTokens.RadiusControl
+    )
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -444,20 +876,58 @@ fun StudioTextField(
                 .fillMaxWidth()
                 .onFocusChanged { focused = it.isFocused },
             decorationBox = { innerTextField ->
+                val bgBrush = when {
+                    !asGlassPill -> SolidColor(palette.surfaceSubtle)
+                    glassStyle == GlassStyle.LIQUID -> Brush.verticalGradient(listOf(palette.glassTop, palette.glassBottom))
+                    glassStyle == GlassStyle.SUBTLE -> Brush.verticalGradient(
+                        listOf(palette.surfaceTop.copy(alpha = 0.94f), palette.surface.copy(alpha = 0.96f))
+                    )
+                    else -> Brush.verticalGradient(listOf(palette.surfaceTop, palette.surface))
+                }
+                val sheenAlpha = when {
+                    !asGlassPill -> 0f
+                    glassStyle == GlassStyle.LIQUID -> 1f
+                    glassStyle == GlassStyle.SUBTLE -> 0.45f
+                    else -> 0f
+                }
+                val borderBrush = when {
+                    focused -> SolidColor(palette.brand)
+                    asGlassPill && glassStyle == GlassStyle.LIQUID -> Brush.linearGradient(
+                        listOf(palette.glassRimBright, palette.hairline, palette.glassRimChromatic)
+                    )
+                    asGlassPill && glassStyle == GlassStyle.SUBTLE -> Brush.linearGradient(
+                        listOf(palette.specularBorder, palette.hairlineStrong)
+                    )
+                    else -> SolidColor(palette.hairlineStrong)
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = DesignTokens.MinTouchTarget)
-                        .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                        .background(palette.surfaceSubtle)
+                        .clip(fieldShape)
+                        .background(bgBrush, fieldShape)
+                        .drawBehind {
+                            if (sheenAlpha > 0f) {
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            palette.glassSheen.copy(alpha = palette.glassSheen.alpha * sheenAlpha),
+                                            Color.Transparent
+                                        ),
+                                        startY = 0f,
+                                        endY = size.height * 0.45f
+                                    )
+                                )
+                            }
+                        }
                         .border(
                             width = if (focused) 1.5.dp else DesignTokens.Hairline,
-                            color = if (focused) palette.brand else palette.hairlineStrong,
-                            shape = RoundedCornerShape(DesignTokens.RadiusControl)
+                            brush = borderBrush,
+                            shape = fieldShape
                         )
                         .padding(
-                            start = if (leadingIcon != null) 10.dp else 14.dp,
-                            end = if (trailingIcon != null) 4.dp else 14.dp
+                            start = if (leadingIcon != null) 14.dp else 16.dp,
+                            end = if (trailingIcon != null) 4.dp else 16.dp
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -492,7 +962,8 @@ fun StudioTextField(
 }
 
 /**
- * Hairline-bordered segmented pill toggle (`Kestrel` / studio track).
+ * Animated Liquid Glass sliding-lens capsule segmented control (`GlassTabs` motif).
+ * Reads the animated lens offset strictly in the graphics layer phase (zero recomposition per frame).
  */
 @Composable
 fun StudioSegmentedControl(
@@ -501,55 +972,115 @@ fun StudioSegmentedControl(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (options.isEmpty()) return
     val palette = SoHopTheme.palette
-    Row(
+    val glassStyle = SoHopTheme.glassStyle
+    val clampedIndex = selectedIndex.coerceIn(0, options.lastIndex)
+    val lensPositionState = animateFloatAsState(
+        targetValue = clampedIndex.toFloat(),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "glass_lens_index"
+    )
+    val trackPad = 4.dp
+    val pillShape = RoundedCornerShape(DesignTokens.RadiusPill)
+
+    LiquidGlassSurface(
+        shape = pillShape,
         modifier = modifier
             .fillMaxWidth()
-            .background(palette.surfaceSubtle, RoundedCornerShape(DesignTokens.RadiusControl))
-            .border(DesignTokens.Hairline, palette.hairline, RoundedCornerShape(DesignTokens.RadiusControl))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .height(56.dp)
     ) {
-        options.forEachIndexed { idx, label ->
-            val selected = idx == selectedIndex
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(trackPad)
+        ) {
+            val density = LocalDensity.current
+            val slotWidth = maxWidth / options.size
+            val slotWidthPx = with(density) { slotWidth.toPx() }
+            val lensFill = when (glassStyle) {
+                GlassStyle.LIQUID -> Brush.verticalGradient(listOf(palette.glassLensTop, palette.glassLensBottom))
+                GlassStyle.SUBTLE -> Brush.verticalGradient(
+                    listOf(palette.surfaceTop.copy(alpha = 0.96f), palette.surface.copy(alpha = 0.98f))
+                )
+                GlassStyle.OFF -> Brush.verticalGradient(listOf(palette.surfaceTop, palette.surfaceSubtle))
+            }
+            val lensSheenAlpha = when (glassStyle) {
+                GlassStyle.LIQUID -> 1f
+                GlassStyle.SUBTLE -> 0.45f
+                GlassStyle.OFF -> 0f
+            }
+            val lensBorder = when (glassStyle) {
+                GlassStyle.LIQUID -> Brush.linearGradient(
+                    listOf(palette.glassRimBright, palette.hairline, palette.glassRimChromatic)
+                )
+                GlassStyle.SUBTLE -> Brush.linearGradient(
+                    listOf(palette.specularBorder, palette.hairlineStrong)
+                )
+                GlassStyle.OFF -> SolidColor(palette.hairlineStrong)
+            }
+
+            // Sliding translucent glass lens indicator
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = DesignTokens.MinTouchTarget)
-                    .widthIn(min = DesignTokens.MinTouchTarget)
-                    .clip(RoundedCornerShape(DesignTokens.RadiusChip))
-                    .then(
-                        if (selected) {
-                            Modifier
-                                .background(palette.surfaceTop, RoundedCornerShape(DesignTokens.RadiusChip))
-                                .border(
-                                    DesignTokens.Hairline,
-                                    Brush.verticalGradient(listOf(palette.specularBorder, palette.hairline)),
-                                    RoundedCornerShape(DesignTokens.RadiusChip)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        translationX = lensPositionState.value * slotWidthPx
+                    }
+                    .clip(pillShape)
+                    .background(lensFill, pillShape)
+                    .drawBehind {
+                        if (lensSheenAlpha > 0f) {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        palette.glassSheen.copy(alpha = palette.glassSheen.alpha * lensSheenAlpha),
+                                        Color.Transparent
+                                    ),
+                                    startY = 0f,
+                                    endY = size.height * 0.52f
                                 )
-                        } else {
-                            Modifier
+                            )
                         }
-                    )
-                    .clickable { onSelect(idx) }
-                    .padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (selected) palette.brandText else palette.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    }
+                    .border(DesignTokens.Hairline, lensBorder, pillShape)
+            )
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                options.forEachIndexed { idx, label ->
+                    val selected = idx == clampedIndex
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .heightIn(min = DesignTokens.MinTouchTarget)
+                            .widthIn(min = DesignTokens.MinTouchTarget)
+                            .clip(pillShape)
+                            .selectable(
+                                selected = selected,
+                                role = Role.Tab,
+                                onClick = { onSelect(idx) }
+                            )
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) palette.brandText else palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 /**
- * Monospace pill telemetry chip. When clickable, preserves a strict >= 48×48dp hitbox
- * while rendering a crisp compact inner pill.
+ * Monospace pill telemetry chip. When clickable, preserves a strict >= 48×48dp hitbox.
  */
 @Composable
 fun TelemetryChip(
@@ -611,7 +1142,7 @@ fun TelemetryChip(
 }
 
 /**
- * Circular hairline studio icon button (`Kestrel` motif) with strict 48dp touch target.
+ * Backward-compatible alias delegating top-bar circular buttons to [LiquidGlassIconButton].
  */
 @Composable
 fun HairlineIconButton(
@@ -621,29 +1152,13 @@ fun HairlineIconButton(
     modifier: Modifier = Modifier,
     tint: Color? = null
 ) {
-    val palette = SoHopTheme.palette
-    Box(
-        modifier = modifier
-            .size(DesignTokens.MinTouchTarget)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(palette.surfaceSubtle, CircleShape)
-                .border(DesignTokens.Hairline, palette.hairlineStrong, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = tint ?: palette.ink,
-                modifier = Modifier.size(19.dp)
-            )
-        }
-    }
+    LiquidGlassIconButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        modifier = modifier,
+        tint = tint
+    )
 }
 
 /**
@@ -694,7 +1209,7 @@ private fun PulsingHalo(color: Color, haloSize: Dp) {
 }
 
 /**
- * Compact monospace section eyebrow used consistently across Studio screens.
+ * Compact monospace section eyebrow used consistently across screens.
  */
 @Composable
 fun StudioSectionHeader(
@@ -730,7 +1245,7 @@ fun StudioSectionHeader(
 }
 
 /**
- * Precision numbered step header for zero-friction setup cards.
+ * Precision numbered step header for optional setup sections.
  */
 @Composable
 fun StudioStepHeader(
@@ -768,7 +1283,7 @@ fun StudioStepHeader(
 }
 
 /**
- * Vertical hairline spacer helper for compact telemetry rows.
+ * Vertical hairline spacer helper for compact telemetry rows and glass action groups.
  */
 @Composable
 fun VerticalHairline(

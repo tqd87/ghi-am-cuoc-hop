@@ -87,11 +87,55 @@ class DesignTokensContrastTest {
         assertEquals(18f, DesignTokens.RadiusCard.value, 0.001f)
         assertEquals(12f, DesignTokens.RadiusControl.value, 0.001f)
         assertEquals(24f, DesignTokens.RadiusDock.value, 0.001f)
+        assertEquals(28f, DesignTokens.RadiusGlassDock.value, 0.001f)
         assertTrue(DesignTokens.MinTouchTarget.value >= 48f)
         assertEquals(0xFF38D9B9L, DesignTokens.BRAND_TEAL_DARK_HEX)
         assertEquals(0xFF0D7A6EL, DesignTokens.BRAND_TEAL_LIGHT_HEX)
         assertEquals(0xFFD4363CL, DesignTokens.RECORD_CORAL_DARK_HEX)
         assertEquals(0xFFC83E32L, DesignTokens.RECORD_CORAL_LIGHT_HEX)
+    }
+
+    @Test
+    fun liquidGlassSurfacesCompositeToWcagAaContrast() {
+        listOf("Dark" to DesignTokens.Dark, "Light" to DesignTokens.Light).forEach { (name, p) ->
+            val backdrops = listOf("canvas" to p.canvas, "surface" to p.surface)
+            val layers = listOf(
+                "glassTop" to p.glassTop,
+                "glassBottom" to p.glassBottom,
+                "glassLensTop" to p.glassLensTop,
+                "glassLensBottom" to p.glassLensBottom
+            )
+            for ((bgName, bg) in backdrops) {
+                for ((layerName, fgLayer) in layers) {
+                    val composited = compositeOver(fgLayer, bg)
+                    assertContrast("$name ink on $layerName/$bgName", p.ink, composited, 10.0)
+                    assertContrast("$name secondary on $layerName/$bgName", p.inkSecondary, composited, 4.5)
+                    assertContrast("$name tertiary on $layerName/$bgName", p.inkTertiary, composited, 4.5)
+                    assertContrast("$name brandText on $layerName/$bgName", p.brandText, composited, 4.5)
+                    val washAlpha = if (p.isDark) 0.10f else 0.06f
+                    val tinted = compositeOver(p.accentRecord.copy(alpha = washAlpha), composited)
+                    assertContrast("$name ink on tinted $layerName/$bgName", p.ink, tinted, 10.0)
+                    assertContrast("$name secondary on tinted $layerName/$bgName", p.inkSecondary, tinted, 4.5)
+                }
+            }
+            val offWashAlpha = if (p.isDark) 0.06f else 0.04f
+            val offTintedTop = compositeOver(p.accentRecord.copy(alpha = offWashAlpha), p.surfaceTop)
+            val offTintedBottom = compositeOver(p.accentRecord.copy(alpha = offWashAlpha), p.surface)
+            assertContrast("$name ink on OFF tinted surfaceTop", p.ink, offTintedTop, 10.0)
+            assertContrast("$name secondary on OFF tinted surfaceTop", p.inkSecondary, offTintedTop, 4.5)
+            assertContrast("$name ink on OFF tinted surface", p.ink, offTintedBottom, 10.0)
+            assertContrast("$name secondary on OFF tinted surface", p.inkSecondary, offTintedBottom, 4.5)
+        }
+    }
+
+    private fun compositeOver(fg: Color, bg: Color): Color {
+        val a = fg.alpha
+        return Color(
+            red = fg.red * a + bg.red * (1f - a),
+            green = fg.green * a + bg.green * (1f - a),
+            blue = fg.blue * a + bg.blue * (1f - a),
+            alpha = 1f
+        )
     }
 
     private fun assertContrast(label: String, fg: Color, bg: Color, minRatio: Double) {

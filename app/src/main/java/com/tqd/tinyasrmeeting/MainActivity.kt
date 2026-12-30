@@ -31,8 +31,10 @@ import com.tqd.tinyasrmeeting.data.db.MeetingDocumentEntity
 import com.tqd.tinyasrmeeting.data.db.MeetingEntity
 import com.tqd.tinyasrmeeting.data.db.MeetingStatus
 import com.tqd.tinyasrmeeting.data.db.RewriteTemplate
+import com.tqd.tinyasrmeeting.data.db.TranscriptSegment
 import com.tqd.tinyasrmeeting.data.export.DocumentShareHelper
 import com.tqd.tinyasrmeeting.data.export.DocxExporter
+import com.tqd.tinyasrmeeting.data.export.TranscriptMarkdownFormatter
 import com.tqd.tinyasrmeeting.data.llm.MeetingRewriteInput
 import com.tqd.tinyasrmeeting.data.llm.RewriteResult
 import com.tqd.tinyasrmeeting.service.RecordingForegroundService
@@ -44,6 +46,7 @@ import com.tqd.tinyasrmeeting.worker.TranscribeWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -66,6 +69,7 @@ class MainActivity : ComponentActivity() {
             val recordingState by RecordingForegroundService.state.collectAsState()
             val navController = rememberNavController()
             val scope = rememberCoroutineScope()
+            val segmentsJson = remember { Json { ignoreUnknownKeys = true } }
 
             var pendingRecordContext by remember { mutableStateOf<Triple<String, String, String>?>(null) }
             var pendingImportContext by remember { mutableStateOf<Triple<String, String, String>?>(null) }
@@ -152,7 +156,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            SoHopAppTheme(themeMode = settings.themeMode) {
+            SoHopAppTheme(
+                themeMode = settings.themeMode,
+                glassStyle = settings.glassStyle
+            ) {
                 NavHost(navController = navController, startDestination = "home") {
                     composable("home") {
                         HomeMeetingsScreen(
@@ -187,6 +194,14 @@ class MainActivity : ComponentActivity() {
                                 importAudioLauncher.launch(arrayOf("audio/*"))
                             },
                             onOpenMeeting = { id -> navController.navigate("detail/$id") },
+                            onQuickExportMarkdown = { meeting ->
+                                val segments = runCatching {
+                                    segmentsJson.decodeFromString<List<TranscriptSegment>>(meeting.transcriptSegmentsJson)
+                                }.getOrDefault(emptyList())
+                                val markdown = TranscriptMarkdownFormatter.format(meeting, segments)
+                                pendingExportContent = meeting.title to markdown
+                                createMdLauncher.launch("${DocumentShareHelper.safeFileBaseName(meeting.title, "go-bang")}.md")
+                            },
                             onDeleteMeeting = { meeting ->
                                 scope.launch(Dispatchers.IO) {
                                     runCatching { File(meeting.audioPath).delete() }
@@ -354,6 +369,7 @@ class MainActivity : ComponentActivity() {
                             onBack = { navController.popBackStack() },
                             onSave = { app.settingsStore.save(it) },
                             onSaveThemeMode = { app.settingsStore.saveThemeMode(it) },
+                            onSaveGlassStyle = { app.settingsStore.saveGlassStyle(it) },
                             onSaveDeleteAudio = { app.settingsStore.saveDeleteAudio(it) },
                             onTestConnection = { draft -> app.documentRewriter.testConnection(draft) }
                         )

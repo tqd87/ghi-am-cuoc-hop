@@ -20,6 +20,12 @@ enum class ThemeMode(val label: String) {
     DARK("Tối")
 }
 
+enum class GlassStyle(val label: String) {
+    LIQUID("Kính lỏng"),
+    SUBTLE("Nhẹ"),
+    OFF("Tắt")
+}
+
 data class LlmModelOption(
     val id: String,
     val label: String,
@@ -47,6 +53,7 @@ data class ApiSettings(
     val apiKey: String = "",
     val configuredProviderIds: Set<String> = emptySet(),
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val glassStyle: GlassStyle = GlassStyle.LIQUID,
     val deleteAudioAfterTranscribe: Boolean = false
 )
 
@@ -98,6 +105,8 @@ class ApiSettingsStore(context: Context) {
         val apiKey = loadKeyForProvider(providerId)
         val themeRaw = prefs.getString(KEY_THEME_MODE, ThemeMode.DARK.name) ?: ThemeMode.DARK.name
         val themeMode = runCatching { ThemeMode.valueOf(themeRaw) }.getOrDefault(ThemeMode.DARK)
+        val glassRaw = prefs.getString(KEY_GLASS_STYLE, GlassStyle.LIQUID.name) ?: GlassStyle.LIQUID.name
+        val glassStyle = runCatching { GlassStyle.valueOf(glassRaw) }.getOrDefault(GlassStyle.LIQUID)
         val deleteAudio = prefs.getBoolean(KEY_DELETE_AUDIO, false)
         return ApiSettings(
             providerId = providerId,
@@ -106,6 +115,7 @@ class ApiSettingsStore(context: Context) {
             apiKey = apiKey,
             configuredProviderIds = loadConfiguredProviderIds(),
             themeMode = themeMode,
+            glassStyle = glassStyle,
             deleteAudioAfterTranscribe = deleteAudio
         )
     }
@@ -171,6 +181,7 @@ class ApiSettingsStore(context: Context) {
             .putString(KEY_MODEL, cleanModel)
             .putString(providerKeyPref(cleanProvider), encKey)
             .putString(KEY_THEME_MODE, updated.themeMode.name)
+            .putString(KEY_GLASS_STYLE, updated.glassStyle.name)
             .putBoolean(KEY_DELETE_AUDIO, updated.deleteAudioAfterTranscribe)
             .apply()
 
@@ -188,6 +199,11 @@ class ApiSettingsStore(context: Context) {
     fun saveThemeMode(mode: ThemeMode) {
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
         _settings.value = _settings.value.copy(themeMode = mode)
+    }
+
+    fun saveGlassStyle(style: GlassStyle) {
+        prefs.edit().putString(KEY_GLASS_STYLE, style.name).apply()
+        _settings.value = _settings.value.copy(glassStyle = style)
     }
 
     fun saveDeleteAudio(enabled: Boolean) {
@@ -247,6 +263,7 @@ class ApiSettingsStore(context: Context) {
         private const val KEY_MODEL = "model"
         private const val KEY_API_KEY_ENC_LEGACY = "api_key_enc"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_GLASS_STYLE = "glass_style"
         private const val KEY_DELETE_AUDIO = "delete_audio_after_transcribe"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "sohop_llm_api_key_v1"
