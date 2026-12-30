@@ -62,8 +62,6 @@ data class RecordingState(
  */
 class RecordingForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val sessionActive = AtomicBoolean(false)
-    private val stopRequested = AtomicBoolean(false)
     private var captureJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var startRealtimeMs: Long = 0L
@@ -371,6 +369,9 @@ class RecordingForegroundService : Service() {
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_PARTICIPANTS = "extra_participants"
         const val EXTRA_TERMS = "extra_terms"
+
+        private val sessionActive = AtomicBoolean(false)
+        private val stopRequested = AtomicBoolean(false)
 
         private val _state = MutableStateFlow(RecordingState())
         val state: StateFlow<RecordingState> = _state.asStateFlow()

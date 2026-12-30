@@ -168,5 +168,107 @@ class OpenAiCompatibleRewriterTest {
             ApiSettings(baseUrl = "http://127.0.0.1.evil.com/v1?q=localhost", model = "gpt-4o-mini", apiKey = "k")
         )
         assertTrue("Expected ApiFailure for substring bypass, got $bypassAttempt", bypassAttempt is RewriteResult.ApiFailure)
+
+        val tsNetHttp = rewriter.rewrite(
+            sampleInput(RewriteTemplate.QUICK_REPORT),
+            ApiSettings(baseUrl = "http://my-host.tail123.ts.net/v1", model = "llama3", apiKey = "k")
+        )
+        assertTrue("Expected ApiFailure for .ts.net cleartext HTTP, got $tsNetHttp", tsNetHttp is RewriteResult.ApiFailure)
+    }
+
+    @Test
+    fun opencodeHostDetectionAndPresetsCatalogAreValid() {
+        val ocUrl = okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host("opencode.ai")
+            .addPathSegments("inference/go/openai/v1/chat/completions")
+            .build()
+        val nonOcUrl = okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host("api.openai.com")
+            .addPathSegments("v1/chat/completions")
+            .build()
+        assertTrue(OpenAiCompatibleRewriter.isOpenCodeHost(ocUrl))
+        assertTrue(!OpenAiCompatibleRewriter.isOpenCodeHost(nonOcUrl))
+
+        assertEquals("opencode-go", ApiSettingsStore.DEFAULT_PROVIDER_ID)
+        assertEquals("https://opencode.ai/inference/go/openai/v1", ApiSettingsStore.DEFAULT_BASE_URL)
+        assertEquals("deepseek-v4.1-flash-fast", ApiSettingsStore.DEFAULT_MODEL)
+        assertTrue(ApiSettingsStore.PRESETS.size >= 7)
+
+        for (preset in ApiSettingsStore.PRESETS) {
+            if (!preset.isCustom) {
+                assertTrue("${preset.id} must use HTTPS", preset.baseUrl.startsWith("https://"))
+                assertTrue("${preset.id} must have defaultModel", preset.defaultModel.isNotBlank())
+                assertTrue("${preset.id} must have models", preset.models.isNotEmpty())
+                assertTrue(
+                    "${preset.id} defaultModel must be listed in models",
+                    preset.models.any { it.id == preset.defaultModel }
+                )
+            }
+        }
+    }
+
+    @Test
+    fun openCodeGoInterceptorHeaderAddedOnlyForOpenCodeHosts() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            var seenSessionHeader: String? = null
+            var seenRequestHeader: String? = null
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val orig = chain.request()
+                    val isOc = OpenAiCompatibleRewriter.isOpenCodeHost(orig.url)
+                    if (isOc) {
+                        seenSessionHeader = orig.header("x-opencode-session")
+                        seenRequestHeader = orig.header("x-opencode-request")
+                    }
+                    // Route opencode.ai traffic directly to local MockWebServer in unit test.
+                    val redirected = orig.newBuilder()
+                        .url(server.url(orig.url.encodedPath))
+                        .build()
+                    chain.proceed(redirected)
+                }
+                .build()
+            val rewriter = OpenAiCompatibleRewriter(client)
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .setBody("""{"model":"deepseek-v4.1-flash-fast","choices":[{"message":{"role":"assistant","content":"# BIÊN BẢN\nOK"}}]}""")
+            )
+            val ocSettings = ApiSettings(
+                providerId = "opencode-go",
+                baseUrl = "https://opencode.ai/inference/go/openai/v1",
+                model = "deepseek-v4.1-flash-fast",
+                apiKey = "oc-test-key"
+            )
+            val ocRes = rewriter.rewrite(
+                sampleInput(RewriteTemplate.MEETING_MINUTES).copy(meetingId = "mtg_42"),
+                ocSettings
+            )
+            assertTrue(ocRes is RewriteResult.Success)
+            assertEquals("ses_sohop_mtg_42", seenSessionHeader)
+            assertTrue(!seenRequestHeader.isNullOrBlank() && seenRequestHeader!!.startsWith("req_"))
+            val recordedOc = server.takeRequest()
+            assertEquals("/inference/go/openai/v1/chat/completions", recordedOc.path)
+            assertEquals("Bearer oc-test-key", recordedOc.getHeader("Authorization"))
+
+            // Non-OpenCode host must NOT carry x-opencode-session.
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .setBody("""{"model":"gpt-4.1-mini","choices":[{"message":{"role":"assistant","content":"OK"}}]}""")
+            )
+            val regularRes = rewriter.rewrite(
+                sampleInput(RewriteTemplate.QUICK_REPORT).copy(meetingId = "mtg_99"),
+                ApiSettings(providerId = "openai", baseUrl = server.url("/v1").toString(), model = "gpt-4.1-mini", apiKey = "sk-x")
+            )
+            assertTrue(regularRes is RewriteResult.Success)
+            val recordedRegular = server.takeRequest()
+            assertEquals(null, recordedRegular.getHeader("x-opencode-session"))
+            assertEquals(null, recordedRegular.getHeader("x-opencode-request"))
+        } finally {
+            server.shutdown()
+        }
     }
 }

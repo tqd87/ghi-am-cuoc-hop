@@ -159,6 +159,7 @@ class MainActivity : ComponentActivity() {
                             meetings = meetings,
                             docsByMeeting = docsByMeeting,
                             recordingState = recordingState,
+                            apiSettings = settings,
                             onStartRecording = { title, participants, terms ->
                                 val perms = buildList {
                                     if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -227,8 +228,10 @@ class MainActivity : ComponentActivity() {
                             MeetingDetailScreen(
                                 meeting = meeting,
                                 documents = docs,
+                                apiSettings = settings,
                                 isRewriting = isRewriting,
                                 onBack = { navController.popBackStack() },
+                                onOpenSettings = { navController.navigate("settings") },
                                 onUpdateContext = { t, p, k ->
                                     scope.launch(Dispatchers.IO) {
                                         dao.updateMeetingContext(meetingId, t, p, k)
@@ -245,80 +248,84 @@ class MainActivity : ComponentActivity() {
                                     if (isRewriting) return@MeetingDetailScreen
                                     isRewriting = true
                                     scope.launch {
-                                        val input = MeetingRewriteInput(
-                                            title = meeting.title,
-                                            participants = meeting.participants,
-                                            terms = meeting.terms,
-                                            meetingDateLabel = formatDate(meeting.createdAtMs),
-                                            durationLabel = RecordingForegroundService.formatElapsed(meeting.durationMs),
-                                            transcriptText = meeting.transcriptText,
-                                            template = template
-                                        )
-                                        val result = app.documentRewriter.rewrite(input, app.settingsStore.load())
-                                        val docId = "${meeting.id}_${template.name}"
-                                        val existing = dao.getDocument(meeting.id, template)
-                                        val now = System.currentTimeMillis()
-                                        val doc = when (result) {
-                                            is RewriteResult.Success -> MeetingDocumentEntity(
-                                                id = docId,
-                                                meetingId = meeting.id,
+                                        try {
+                                            val input = MeetingRewriteInput(
+                                                title = meeting.title,
+                                                participants = meeting.participants,
+                                                terms = meeting.terms,
+                                                meetingDateLabel = formatDate(meeting.createdAtMs),
+                                                durationLabel = RecordingForegroundService.formatElapsed(meeting.durationMs),
+                                                transcriptText = meeting.transcriptText,
                                                 template = template,
-                                                contentMarkdown = result.markdown,
-                                                status = DocumentStatus.READY,
-                                                modelUsed = result.modelUsed,
-                                                updatedAtMs = now
+                                                meetingId = meeting.id
                                             )
-                                            is RewriteResult.OfflineFailure -> {
-                                                if (existing != null && existing.status == DocumentStatus.READY) {
-                                                    withContext(Dispatchers.Main) {
-                                                        Toast.makeText(
-                                                            this@MainActivity,
-                                                            "Mất mạng — đang giữ nguyên bản văn bản trước đó.",
-                                                            Toast.LENGTH_LONG
-                                                        ).show()
+                                            val result = app.documentRewriter.rewrite(input, app.settingsStore.load())
+                                            val docId = "${meeting.id}_${template.name}"
+                                            val existing = dao.getDocument(meeting.id, template)
+                                            val now = System.currentTimeMillis()
+                                            val doc = when (result) {
+                                                is RewriteResult.Success -> MeetingDocumentEntity(
+                                                    id = docId,
+                                                    meetingId = meeting.id,
+                                                    template = template,
+                                                    contentMarkdown = result.markdown,
+                                                    status = DocumentStatus.READY,
+                                                    modelUsed = result.modelUsed,
+                                                    updatedAtMs = now
+                                                )
+                                                is RewriteResult.OfflineFailure -> {
+                                                    if (existing != null && existing.status == DocumentStatus.READY) {
+                                                        withContext(Dispatchers.Main) {
+                                                            Toast.makeText(
+                                                                this@MainActivity,
+                                                                "Mất mạng — đang giữ nguyên bản văn bản trước đó.",
+                                                                Toast.LENGTH_LONG
+                                                            ).show()
+                                                        }
+                                                        null
+                                                    } else {
+                                                        MeetingDocumentEntity(
+                                                            id = docId,
+                                                            meetingId = meeting.id,
+                                                            template = template,
+                                                            contentMarkdown = existing?.contentMarkdown.orEmpty(),
+                                                            modelUsed = existing?.modelUsed.orEmpty(),
+                                                            status = DocumentStatus.PENDING_NETWORK,
+                                                            errorMessage = result.message,
+                                                            updatedAtMs = now
+                                                        )
                                                     }
-                                                    null
-                                                } else {
-                                                    MeetingDocumentEntity(
-                                                        id = docId,
-                                                        meetingId = meeting.id,
-                                                        template = template,
-                                                        contentMarkdown = existing?.contentMarkdown.orEmpty(),
-                                                        modelUsed = existing?.modelUsed.orEmpty(),
-                                                        status = DocumentStatus.PENDING_NETWORK,
-                                                        errorMessage = result.message,
-                                                        updatedAtMs = now
-                                                    )
+                                                }
+                                                is RewriteResult.ApiFailure -> {
+                                                    if (existing != null && existing.status == DocumentStatus.READY) {
+                                                        withContext(Dispatchers.Main) {
+                                                            Toast.makeText(
+                                                                this@MainActivity,
+                                                                "${result.message} — đang giữ nguyên bản trước đó.",
+                                                                Toast.LENGTH_LONG
+                                                            ).show()
+                                                        }
+                                                        null
+                                                    } else {
+                                                        MeetingDocumentEntity(
+                                                            id = docId,
+                                                            meetingId = meeting.id,
+                                                            template = template,
+                                                            contentMarkdown = existing?.contentMarkdown.orEmpty(),
+                                                            modelUsed = existing?.modelUsed.orEmpty(),
+                                                            status = DocumentStatus.ERROR,
+                                                            errorMessage = result.message,
+                                                            updatedAtMs = now
+                                                        )
+                                                    }
                                                 }
                                             }
-                                            is RewriteResult.ApiFailure -> {
-                                                if (existing != null && existing.status == DocumentStatus.READY) {
-                                                    withContext(Dispatchers.Main) {
-                                                        Toast.makeText(
-                                                            this@MainActivity,
-                                                            "${result.message} — đang giữ nguyên bản trước đó.",
-                                                            Toast.LENGTH_LONG
-                                                        ).show()
-                                                    }
-                                                    null
-                                                } else {
-                                                    MeetingDocumentEntity(
-                                                        id = docId,
-                                                        meetingId = meeting.id,
-                                                        template = template,
-                                                        contentMarkdown = existing?.contentMarkdown.orEmpty(),
-                                                        modelUsed = existing?.modelUsed.orEmpty(),
-                                                        status = DocumentStatus.ERROR,
-                                                        errorMessage = result.message,
-                                                        updatedAtMs = now
-                                                    )
-                                                }
+                                            if (doc != null) {
+                                                dao.upsertDocument(doc)
                                             }
+                                        } finally {
+                                            isRewriting = false
                                         }
-                                        if (doc != null) {
-                                            dao.upsertDocument(doc)
-                                        }
-                                        isRewriting = false
                                     }
                                 },
                                 onCopy = { label, text ->
@@ -343,8 +350,11 @@ class MainActivity : ComponentActivity() {
                     composable("settings") {
                         SettingsScreen(
                             initialSettings = settings,
+                            loadKeyForProvider = { id -> app.settingsStore.loadKeyForProvider(id) },
                             onBack = { navController.popBackStack() },
                             onSave = { app.settingsStore.save(it) },
+                            onSaveThemeMode = { app.settingsStore.saveThemeMode(it) },
+                            onSaveDeleteAudio = { app.settingsStore.saveDeleteAudio(it) },
                             onTestConnection = { draft -> app.documentRewriter.testConnection(draft) }
                         )
                     }

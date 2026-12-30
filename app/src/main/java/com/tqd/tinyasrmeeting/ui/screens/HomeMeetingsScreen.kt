@@ -26,11 +26,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FiberManualRecord
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
@@ -52,6 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,6 +68,8 @@ import com.tqd.tinyasrmeeting.data.db.DocumentStatus
 import com.tqd.tinyasrmeeting.data.db.MeetingDocumentEntity
 import com.tqd.tinyasrmeeting.data.db.MeetingEntity
 import com.tqd.tinyasrmeeting.data.db.MeetingStatus
+import com.tqd.tinyasrmeeting.data.llm.ApiSettings
+import com.tqd.tinyasrmeeting.data.llm.ApiSettingsStore
 import com.tqd.tinyasrmeeting.service.RecordingForegroundService
 import com.tqd.tinyasrmeeting.service.RecordingState
 import com.tqd.tinyasrmeeting.ui.theme.DesignTokens
@@ -74,6 +83,7 @@ fun HomeMeetingsScreen(
     meetings: List<MeetingEntity>,
     docsByMeeting: Map<String, List<MeetingDocumentEntity>>,
     recordingState: RecordingState,
+    apiSettings: ApiSettings,
     onStartRecording: (title: String, participants: String, terms: String) -> Unit,
     onStopRecording: () -> Unit,
     onImportAudio: (title: String, participants: String, terms: String) -> Unit,
@@ -89,7 +99,26 @@ fun HomeMeetingsScreen(
     var draftTitle by remember { mutableStateOf("") }
     var draftParticipants by remember { mutableStateOf("") }
     var draftTerms by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<MeetingEntity?>(null) }
+
+    val activePreset = remember(apiSettings.providerId) {
+        ApiSettingsStore.presetById(apiSettings.providerId) ?: ApiSettingsStore.PRESETS.first()
+    }
+    val hasApiKey = apiSettings.apiKey.isNotBlank() || activePreset.isCustom
+    val totalReadyDocs = remember(docsByMeeting) {
+        docsByMeeting.values.flatten().count { it.status == DocumentStatus.READY }
+    }
+    val filteredMeetings = remember(meetings, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) meetings else {
+            meetings.filter {
+                it.title.lowercase().contains(q) ||
+                    it.participants.lowercase().contains(q) ||
+                    it.transcriptText.lowercase().contains(q)
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -98,46 +127,97 @@ fun HomeMeetingsScreen(
             .statusBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Swiss editorial top bar (flush-left title + single settings action)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid2),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            // SaaS Workspace Header
+            Surface(
+                color = palette.surface,
+                shadowElevation = DesignTokens.ElevationCard
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
+                Column {
+                    Row(
                         modifier = Modifier
-                            .size(10.dp)
-                            .background(palette.accentRecord, RoundedCornerShape(1.dp))
-                    )
-                    Spacer(Modifier.width(DesignTokens.Grid1))
-                    Column {
-                        Text(
-                            text = "Sổ Họp",
-                            style = MaterialTheme.typography.displaySmall,
-                            color = palette.ink
-                        )
-                        Text(
-                            text = "GỠ BĂNG NGOẠI TUYẾN · VIẾT LẠI AI",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.inkSecondary
-                        )
+                            .fillMaxWidth()
+                            .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1_5),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(palette.brand, RoundedCornerShape(DesignTokens.RadiusControl)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.GraphicEq,
+                                    contentDescription = null,
+                                    tint = palette.onBrand,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Sổ Họp",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = palette.ink
+                                )
+                                Text(
+                                    text = "Gỡ băng offline · Viết lại AI",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.inkSecondary
+                                )
+                            }
+                        }
+
+                        // Clickable Active AI Provider Pill
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = DesignTokens.MinTouchTarget)
+                                .clip(RoundedCornerShape(DesignTokens.RadiusPill))
+                                .background(if (hasApiKey) palette.successContainer else palette.warningContainer)
+                                .border(
+                                    DesignTokens.Hairline,
+                                    palette.hairline,
+                                    RoundedCornerShape(DesignTokens.RadiusPill)
+                                )
+                                .clickable(onClick = onOpenSettings)
+                                .padding(horizontal = DesignTokens.Grid1_5),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(
+                                        if (hasApiKey) palette.successText else palette.warningText,
+                                        CircleShape
+                                    )
+                            )
+                            Text(
+                                text = if (hasApiKey) activePreset.name else "Gắn Key AI",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (hasApiKey) palette.successText else palette.warningText,
+                                maxLines = 1
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.size(DesignTokens.MinTouchTarget)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = "Cài đặt",
+                                tint = palette.ink
+                            )
+                        }
                     }
-                }
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.size(DesignTokens.MinTouchTarget)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = "Cài đặt",
-                        tint = palette.ink
-                    )
+                    HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
                 }
             }
-            HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
 
             LazyColumn(
                 modifier = Modifier
@@ -147,11 +227,90 @@ fun HomeMeetingsScreen(
                     start = DesignTokens.Grid2,
                     end = DesignTokens.Grid2,
                     top = DesignTokens.Grid2,
-                    bottom = 128.dp
+                    bottom = 132.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)
+                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
             ) {
-                // Pre-meeting context card (collapsible, calm Fieldnote layout)
+                // Zero-friction Onboarding Callout (only shown before API Key is added)
+                if (!hasApiKey) {
+                    item {
+                        Surface(
+                            color = palette.brandContainer,
+                            shape = RoundedCornerShape(DesignTokens.RadiusCard),
+                            border = BorderStroke(DesignTokens.Hairline, palette.brand.copy(alpha = 0.25f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(DesignTokens.Grid2),
+                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Key,
+                                        contentDescription = null,
+                                        tint = palette.brandText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Cài đặt AI trong 10 giây",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = palette.brandText
+                                    )
+                                }
+                                Text(
+                                    text = "Đã cấu hình sẵn OpenCode Go (DeepSeek Flash), Gemini, DeepSeek, OpenAI, OpenRouter và Groq. Bạn chỉ cần chọn hãng và dán API Key.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.ink
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = DesignTokens.MinTouchTarget)
+                                        .clip(RoundedCornerShape(DesignTokens.RadiusControl))
+                                        .background(palette.brand)
+                                        .clickable(onClick = onOpenSettings)
+                                        .padding(horizontal = DesignTokens.Grid2),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Gắn API Key ngay",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = palette.onBrand
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2-column Bento Stats Strip (Qiaomu UI Learn Bento Grid)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
+                    ) {
+                        BentoStatTile(
+                            label = "Cuộc họp đã lưu",
+                            value = meetings.size.toString(),
+                            icon = Icons.Outlined.Mic,
+                            iconTint = palette.brandText,
+                            iconBg = palette.brandContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BentoStatTile(
+                            label = "Văn bản AI",
+                            value = totalReadyDocs.toString(),
+                            icon = Icons.Outlined.AutoAwesome,
+                            iconTint = palette.successText,
+                            iconBg = palette.successContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // Pre-meeting Context Card
                 item {
                     ContextInputCard(
                         expanded = contextExpanded,
@@ -187,11 +346,17 @@ fun HomeMeetingsScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = palette.ink
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)) {
-                                    TextButton(onClick = onOpenBatterySettings) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)) {
+                                    TextButton(
+                                        onClick = onOpenBatterySettings,
+                                        modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
+                                    ) {
                                         Text("Mở cài đặt pin", color = palette.warningText, fontWeight = FontWeight.SemiBold)
                                     }
-                                    TextButton(onClick = onDismissBatteryNotice) {
+                                    TextButton(
+                                        onClick = onDismissBatteryNotice,
+                                        modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
+                                    ) {
                                         Text("Để sau", color = palette.inkSecondary)
                                     }
                                 }
@@ -218,45 +383,77 @@ fun HomeMeetingsScreen(
                     }
                 }
 
-                // Section header
+                // Search bar when meetings exist
+                if (meetings.isNotEmpty()) {
+                    item {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Tìm cuộc họp, người tham dự hoặc nội dung...") },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Search, contentDescription = null, tint = palette.inkSecondary)
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(DesignTokens.RadiusControl),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = palette.surface,
+                                unfocusedContainerColor = palette.surface,
+                                focusedBorderColor = palette.brand,
+                                unfocusedBorderColor = palette.hairline,
+                                focusedTextColor = palette.ink,
+                                unfocusedTextColor = palette.ink,
+                                cursorColor = palette.brand
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
                 item {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = DesignTokens.Grid1),
+                            .padding(top = DesignTokens.GridHalf),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "CUỘC HỌP GẦN ĐÂY",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             color = palette.inkSecondary
                         )
                         Text(
-                            text = "${meetings.size} phiên",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "${filteredMeetings.size} phiên",
+                            style = MaterialTheme.typography.labelMedium,
                             color = palette.inkSecondary
                         )
                     }
                 }
 
-                if (meetings.isEmpty()) {
+                if (filteredMeetings.isEmpty()) {
                     item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(DesignTokens.Hairline, palette.hairline, RoundedCornerShape(DesignTokens.RadiusCard))
-                                .background(palette.surface, RoundedCornerShape(DesignTokens.RadiusCard))
-                                .padding(DesignTokens.Grid3)
+                        Surface(
+                            color = palette.surface,
+                            shape = RoundedCornerShape(DesignTokens.RadiusCard),
+                            border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+                            shadowElevation = DesignTokens.ElevationCard,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)) {
+                            Column(
+                                modifier = Modifier.padding(DesignTokens.Grid3),
+                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                            ) {
                                 Text(
-                                    text = "Chưa có cuộc họp nào",
+                                    text = if (meetings.isEmpty()) "Bắt đầu cuộc họp đầu tiên" else "Không tìm thấy kết quả",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = palette.ink
                                 )
                                 Text(
-                                    text = "Chạm nút đỏ bên dưới để ghi âm trực tiếp qua micro, hoặc nhập một tệp .m4a / .mp3 / .wav có sẵn để gỡ băng ngoại tuyến bằng tinyasr.",
+                                    text = if (meetings.isEmpty()) {
+                                        "Chạm nút đỏ bên dưới để ghi âm trực tiếp qua micro, hoặc nhập tệp .m4a / .mp3 / .wav có sẵn để gỡ băng ngoại tuyến bằng tinyasr."
+                                    } else {
+                                        "Thử tìm với từ khóa khác hoặc xóa bộ lọc tìm kiếm."
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = palette.inkSecondary,
                                     textAlign = TextAlign.Start
@@ -265,7 +462,7 @@ fun HomeMeetingsScreen(
                         }
                     }
                 } else {
-                    items(meetings, key = { it.id }) { meeting ->
+                    items(filteredMeetings, key = { it.id }) { meeting ->
                         val docs = docsByMeeting[meeting.id].orEmpty()
                         MeetingCard(
                             meeting = meeting,
@@ -278,7 +475,7 @@ fun HomeMeetingsScreen(
             }
         }
 
-        // Sticky thumb-reachable bottom recording bar (Swiss architectural chrome)
+        // Elevated Floating SaaS Capture Dock
         BottomCaptureBar(
             recordingState = recordingState,
             onStartRecording = {
@@ -308,17 +505,69 @@ fun HomeMeetingsScreen(
                     onClick = {
                         onDeleteMeeting(target)
                         deleteTarget = null
-                    }
+                    },
+                    modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
                 ) {
                     Text("Xóa", color = palette.accentText, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
+                TextButton(
+                    onClick = { deleteTarget = null },
+                    modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
+                ) {
                     Text("Hủy", color = palette.ink)
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun BentoStatTile(
+    label: String,
+    value: String,
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    modifier: Modifier = Modifier
+) {
+    val palette = SoHopTheme.palette
+    Surface(
+        color = palette.surface,
+        shape = RoundedCornerShape(DesignTokens.RadiusCard),
+        border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+        shadowElevation = DesignTokens.ElevationCard,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(DesignTokens.Grid2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(iconBg, RoundedCornerShape(DesignTokens.RadiusControl)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+            }
+            Column {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = palette.ink
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
@@ -335,19 +584,20 @@ private fun ContextInputCard(
 ) {
     val palette = SoHopTheme.palette
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = palette.ink,
+        focusedBorderColor = palette.brand,
         unfocusedBorderColor = palette.hairline,
         focusedTextColor = palette.ink,
         unfocusedTextColor = palette.ink,
-        focusedLabelColor = palette.ink,
+        focusedLabelColor = palette.brandText,
         unfocusedLabelColor = palette.inkSecondary,
-        cursorColor = palette.ink
+        cursorColor = palette.brand
     )
 
     Surface(
         color = palette.surface,
         shape = RoundedCornerShape(DesignTokens.RadiusCard),
         border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+        shadowElevation = DesignTokens.ElevationCard,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -356,13 +606,13 @@ private fun ContextInputCard(
                     .fillMaxWidth()
                     .heightIn(min = DesignTokens.MinTouchTarget)
                     .clickable(onClick = onToggle)
-                    .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1),
+                    .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1_5),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Ngữ cảnh cuộc họp (tùy chọn)",
+                        text = "Ngữ cảnh trước họp (tùy chọn)",
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.ink
                     )
@@ -396,6 +646,7 @@ private fun ContextInputCard(
                         label = { Text("Tiêu đề cuộc họp") },
                         placeholder = { Text("Ví dụ: Họp chốt tiến độ CRM Q2") },
                         singleLine = true,
+                        shape = RoundedCornerShape(DesignTokens.RadiusControl),
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -405,6 +656,7 @@ private fun ContextInputCard(
                         label = { Text("Người tham dự") },
                         placeholder = { Text("Ví dụ: Minh, Lan, Hùng") },
                         singleLine = true,
+                        shape = RoundedCornerShape(DesignTokens.RadiusControl),
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -414,6 +666,7 @@ private fun ContextInputCard(
                         label = { Text("Thuật ngữ / từ khóa riêng") },
                         placeholder = { Text("Ví dụ: KPI, OKR, CRM, API") },
                         singleLine = true,
+                        shape = RoundedCornerShape(DesignTokens.RadiusControl),
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -438,8 +691,10 @@ private fun MeetingCard(
         color = palette.surface,
         shape = RoundedCornerShape(DesignTokens.RadiusCard),
         border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+        shadowElevation = DesignTokens.ElevationCard,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(DesignTokens.RadiusCard))
             .clickable(onClick = onClick)
     ) {
         Column(
@@ -453,24 +708,42 @@ private fun MeetingCard(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = meeting.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.ink,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(DesignTokens.GridHalf))
-                    val dateStr = formatDate(meeting.createdAtMs)
-                    val durStr = if (meeting.durationMs > 0L) {
-                        RecordingForegroundService.formatElapsed(meeting.durationMs)
-                    } else "--:--"
-                    Text(
-                        text = "$dateStr  ·  $durStr",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.inkSecondary
-                    )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(palette.surfaceSubtle, RoundedCornerShape(DesignTokens.RadiusControl)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (readyCount > 0) Icons.Outlined.Description else Icons.Outlined.Mic,
+                            contentDescription = null,
+                            tint = if (readyCount > 0) palette.brandText else palette.inkSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = meeting.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.ink,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val dateStr = formatDate(meeting.createdAtMs)
+                        val durStr = if (meeting.durationMs > 0L) {
+                            RecordingForegroundService.formatElapsed(meeting.durationMs)
+                        } else "--:--"
+                        Text(
+                            text = "$dateStr · $durStr",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.inkSecondary
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onDelete,
@@ -495,11 +768,12 @@ private fun MeetingCard(
             if (meeting.status == MeetingStatus.TRANSCRIBING) {
                 LinearProgressIndicator(
                     progress = { meeting.progress.coerceIn(0.02f, 1f) },
-                    color = palette.ink,
-                    trackColor = palette.surfaceSubtle,
+                    color = palette.brand,
+                    trackColor = palette.brandContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(DesignTokens.RadiusPill))
                 )
             }
 
@@ -508,21 +782,21 @@ private fun MeetingCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 when (meeting.status) {
-                    MeetingStatus.RECORDING -> StatusBadge("ĐANG GHI", palette.accentText, palette.accentContainer)
+                    MeetingStatus.RECORDING -> StatusBadge("Đang ghi", palette.accentText, palette.accentContainer)
                     MeetingStatus.TRANSCRIBING -> {
                         val pct = (meeting.progress * 100).toInt().coerceIn(0, 99)
-                        StatusBadge("GỠ BĂNG $pct%", palette.warningText, palette.warningContainer)
+                        StatusBadge("Gỡ băng $pct%", palette.warningText, palette.warningContainer)
                     }
                     MeetingStatus.TRANSCRIBED -> {
                         if (pendingNetwork) {
-                            StatusBadge("CHỜ MẠNG", palette.warningText, palette.warningContainer)
+                            StatusBadge("Chờ mạng", palette.warningText, palette.warningContainer)
                         } else if (readyCount > 0) {
-                            StatusBadge("VĂN BẢN ($readyCount)", palette.successText, palette.successContainer)
+                            StatusBadge("$readyCount văn bản AI", palette.successText, palette.successContainer)
                         } else {
-                            StatusBadge("ĐÃ GỠ BĂNG", palette.ink, palette.surfaceSubtle)
+                            StatusBadge("Đã gỡ băng", palette.brandText, palette.brandContainer)
                         }
                     }
-                    MeetingStatus.FAILED -> StatusBadge("LỖI GỠ BĂNG", palette.accentText, palette.accentContainer)
+                    MeetingStatus.FAILED -> StatusBadge("Lỗi gỡ băng", palette.accentText, palette.accentContainer)
                 }
                 if (meeting.participants.isNotBlank()) {
                     Text(
@@ -541,17 +815,24 @@ private fun MeetingCard(
 @Composable
 fun StatusBadge(
     label: String,
-    textColor: androidx.compose.ui.graphics.Color,
-    bgColor: androidx.compose.ui.graphics.Color
+    textColor: Color,
+    bgColor: Color
 ) {
-    Box(
+    Row(
         modifier = Modifier
-            .background(bgColor, RoundedCornerShape(DesignTokens.RadiusChip))
-            .padding(horizontal = DesignTokens.Grid1, vertical = DesignTokens.GridHalf)
+            .background(bgColor, RoundedCornerShape(DesignTokens.RadiusPill))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(textColor, CircleShape)
+        )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             color = textColor
         )
     }
@@ -568,9 +849,11 @@ private fun BottomCaptureBar(
     val palette = SoHopTheme.palette
     Surface(
         color = palette.surface,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shadowElevation = DesignTokens.ElevationDock,
+        border = BorderStroke(DesignTokens.Hairline, palette.hairline),
         modifier = modifier
             .fillMaxWidth()
-            .border(DesignTokens.Hairline, palette.hairline)
             .navigationBarsPadding()
     ) {
         if (recordingState.isRecording) {
@@ -613,7 +896,7 @@ private fun BottomCaptureBar(
                 Box(
                     modifier = Modifier
                         .heightIn(min = DesignTokens.MinTouchTarget)
-                        .clip(RoundedCornerShape(DesignTokens.RadiusControl))
+                        .clip(RoundedCornerShape(DesignTokens.RadiusPill))
                         .background(palette.accentRecord)
                         .clickable(onClick = onStopRecording)
                         .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1),
@@ -648,7 +931,7 @@ private fun BottomCaptureBar(
                 Box(
                     modifier = Modifier
                         .size(12.dp)
-                        .background(palette.warningText, RoundedCornerShape(2.dp))
+                        .background(palette.warningText, CircleShape)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -669,9 +952,8 @@ private fun BottomCaptureBar(
                     .fillMaxWidth()
                     .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid2),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)
+                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
             ) {
-                // Iconic Swiss Red circular record control
                 Box(
                     modifier = Modifier
                         .size(56.dp)
@@ -690,12 +972,12 @@ private fun BottomCaptureBar(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Bắt đầu ghi âm",
+                        text = "Ghi âm cuộc họp",
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.ink
                     )
                     Text(
-                        text = "Thu micro 16 kHz · Gỡ băng khi dừng",
+                        text = "Offline 16 kHz · Tự gỡ băng",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.inkSecondary
                     )
@@ -713,7 +995,7 @@ private fun BottomCaptureBar(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(DesignTokens.GridHalf)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.AudioFile,
@@ -747,7 +1029,7 @@ private fun LevelMeter(level: Float) {
                 modifier = Modifier
                     .width(3.dp)
                     .height(h)
-                    .background(palette.accentRecord, RoundedCornerShape(1.dp))
+                    .background(palette.accentRecord, RoundedCornerShape(DesignTokens.RadiusPill))
             )
         }
     }

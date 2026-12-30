@@ -92,8 +92,10 @@ fun SoHopAppTheme(
     val palette = if (useDark) DesignTokens.Dark else DesignTokens.Light
     val colorScheme = if (useDark) {
         darkColorScheme(
-            primary = palette.ink,
-            onPrimary = palette.onInk,
+            primary = palette.brand,
+            onPrimary = palette.onBrand,
+            primaryContainer = palette.brandContainer,
+            onPrimaryContainer = palette.brandText,
             secondary = palette.accentRecord,
             onSecondary = palette.onAccent,
             background = palette.canvas,
@@ -107,8 +109,10 @@ fun SoHopAppTheme(
         )
     } else {
         lightColorScheme(
-            primary = palette.ink,
-            onPrimary = palette.onInk,
+            primary = palette.brand,
+            onPrimary = palette.onBrand,
+            primaryContainer = palette.brandContainer,
+            onPrimaryContainer = palette.brandText,
             secondary = palette.accentRecord,
             onSecondary = palette.onAccent,
             background = palette.canvas,

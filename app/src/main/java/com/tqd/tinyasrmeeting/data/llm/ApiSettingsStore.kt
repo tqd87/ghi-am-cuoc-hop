@@ -15,28 +15,46 @@ import javax.crypto.spec.GCMParameterSpec
 
 enum class ThemeMode(val label: String) {
     SYSTEM("Hệ thống"),
-    LIGHT("Sáng (Giấy ấm)"),
-    DARK("Tối (Phòng họp)")
+    LIGHT("Sáng"),
+    DARK("Tối")
 }
+
+data class LlmModelOption(
+    val id: String,
+    val label: String,
+    val note: String
+)
 
 data class LlmPreset(
     val id: String,
     val name: String,
+    val badge: String? = null,
+    val subtitle: String,
     val baseUrl: String,
-    val defaultModel: String
+    val defaultModel: String,
+    val models: List<LlmModelOption> = emptyList(),
+    val keyPlaceholder: String = "Dán API Key tại đây...",
+    val keyHelpText: String,
+    val requiresOpenCodeSession: Boolean = false,
+    val isCustom: Boolean = false
 )
 
 data class ApiSettings(
+    val providerId: String = ApiSettingsStore.DEFAULT_PROVIDER_ID,
     val baseUrl: String = ApiSettingsStore.DEFAULT_BASE_URL,
     val model: String = ApiSettingsStore.DEFAULT_MODEL,
     val apiKey: String = "",
+    val configuredProviderIds: Set<String> = emptySet(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val deleteAudioAfterTranscribe: Boolean = false
 )
 
 /**
- * Stores non-secret LLM configuration in SharedPreferences and encrypts the API key at rest
- * using an AES-256-GCM key backed by Android Keystore.
+ * Stores non-secret LLM configuration in SharedPreferences and encrypts API keys per provider
+ * at rest using an AES-256-GCM key backed by Android Keystore.
+ *
+ * Defaults to OpenCode Go (`deepseek-v4.1-flash-fast`) so non-technical users only pick a
+ * pre-configured provider and paste their API key.
  */
 class ApiSettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -44,37 +62,112 @@ class ApiSettingsStore(context: Context) {
     val settings: StateFlow<ApiSettings> = _settings.asStateFlow()
 
     fun load(): ApiSettings {
-        val baseUrl = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL).orEmpty().ifBlank { DEFAULT_BASE_URL }
-        val model = prefs.getString(KEY_MODEL, DEFAULT_MODEL).orEmpty().ifBlank { DEFAULT_MODEL }
-        val apiKey = decryptSecret(prefs.getString(KEY_API_KEY_ENC, null))
+        val rawProviderId = prefs.getString(KEY_PROVIDER_ID, null).orEmpty()
+        val rawBaseUrl = prefs.getString(KEY_BASE_URL, null).orEmpty()
+        val providerId = if (rawProviderId.isNotBlank() && presetById(rawProviderId) != null) {
+            rawProviderId
+        } else {
+            detectProviderId(rawBaseUrl) ?: DEFAULT_PROVIDER_ID
+        }
+        val preset = presetById(providerId) ?: PRESETS.first()
+        val baseUrl = rawBaseUrl.ifBlank { preset.baseUrl.ifBlank { DEFAULT_BASE_URL } }
+        val model = prefs.getString(KEY_MODEL, null).orEmpty()
+            .ifBlank { preset.defaultModel.ifBlank { DEFAULT_MODEL } }
+        val apiKey = loadKeyForProvider(providerId)
         val themeRaw = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
         val themeMode = runCatching { ThemeMode.valueOf(themeRaw) }.getOrDefault(ThemeMode.SYSTEM)
         val deleteAudio = prefs.getBoolean(KEY_DELETE_AUDIO, false)
         return ApiSettings(
+            providerId = providerId,
             baseUrl = baseUrl,
             model = model,
             apiKey = apiKey,
+            configuredProviderIds = loadConfiguredProviderIds(),
             themeMode = themeMode,
             deleteAudioAfterTranscribe = deleteAudio
         )
     }
 
-    fun save(updated: ApiSettings) {
-        val cleanUrl = updated.baseUrl.trim().trimEnd('/')
-        val cleanModel = updated.model.trim()
-        val encKey = runCatching { encryptSecret(updated.apiKey.trim()) }.getOrDefault("")
+    fun loadKeyForProvider(providerId: String): String {
+        val perProvider = prefs.getString(providerKeyPref(providerId), null)
+        if (!perProvider.isNullOrBlank()) {
+            return decryptSecret(perProvider)
+        }
+        // Backward compatibility: fall back to legacy single-key slot only if it belongs to this provider.
+        val legacyBase = prefs.getString(KEY_BASE_URL, null).orEmpty()
+        val legacyEnc = prefs.getString(KEY_API_KEY_ENC_LEGACY, null)
+        if (!legacyEnc.isNullOrBlank() && detectProviderId(legacyBase) == providerId) {
+            return decryptSecret(legacyEnc)
+        }
+        return ""
+    }
+
+    private fun loadConfiguredProviderIds(): Set<String> {
+        val out = mutableSetOf<String>()
+        for (p in PRESETS) {
+            if (!prefs.getString(providerKeyPref(p.id), null).isNullOrBlank()) {
+                out.add(p.id)
+            }
+        }
+        val legacyEnc = prefs.getString(KEY_API_KEY_ENC_LEGACY, null)
+        if (!legacyEnc.isNullOrBlank()) {
+            detectProviderId(prefs.getString(KEY_BASE_URL, null).orEmpty())?.let { out.add(it) }
+        }
+        return out
+    }
+
+    /**
+     * Persists configuration and encrypts [ApiSettings.apiKey] into Android Keystore.
+     * Returns [Result.failure] if encrypting a non-empty key fails (never silently saves empty ciphertext).
+     */
+    fun save(updated: ApiSettings): Result<Unit> {
+        val cleanProvider = updated.providerId.trim().ifBlank { DEFAULT_PROVIDER_ID }
+        val preset = presetById(cleanProvider)
+        val cleanUrl = updated.baseUrl.trim().trimEnd('/').ifBlank {
+            preset?.baseUrl?.takeIf { it.isNotBlank() } ?: DEFAULT_BASE_URL
+        }
+        val cleanModel = updated.model.trim().ifBlank {
+            preset?.defaultModel?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL
+        }
+        val cleanKey = updated.apiKey.trim()
+
+        val encKey = if (cleanKey.isEmpty()) {
+            ""
+        } else {
+            runCatching { encryptSecret(cleanKey) }.getOrElse { err ->
+                return Result.failure(
+                    IllegalStateException("Không thể mã hóa API Key bằng Android Keystore: ${err.message}", err)
+                )
+            }
+        }
+
         prefs.edit()
+            .putString(KEY_PROVIDER_ID, cleanProvider)
             .putString(KEY_BASE_URL, cleanUrl)
             .putString(KEY_MODEL, cleanModel)
-            .putString(KEY_API_KEY_ENC, encKey)
+            .putString(providerKeyPref(cleanProvider), encKey)
             .putString(KEY_THEME_MODE, updated.themeMode.name)
             .putBoolean(KEY_DELETE_AUDIO, updated.deleteAudioAfterTranscribe)
             .apply()
+
         _settings.value = updated.copy(
-            baseUrl = cleanUrl.ifBlank { DEFAULT_BASE_URL },
-            model = cleanModel.ifBlank { DEFAULT_MODEL },
-            apiKey = updated.apiKey.trim()
+            providerId = cleanProvider,
+            baseUrl = cleanUrl,
+            model = cleanModel,
+            apiKey = cleanKey,
+            configuredProviderIds = loadConfiguredProviderIds()
         )
+        return Result.success(Unit)
+    }
+
+    fun saveThemeMode(mode: ThemeMode) {
+        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
+        _settings.value = _settings.value.copy(themeMode = mode)
+    }
+
+    fun saveDeleteAudio(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DELETE_AUDIO, enabled).apply()
+        _settings.value = _settings.value.copy(deleteAudioAfterTranscribe = enabled)
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -124,43 +217,147 @@ class ApiSettingsStore(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "sohop_settings"
+        private const val KEY_PROVIDER_ID = "provider_id"
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_MODEL = "model"
-        private const val KEY_API_KEY_ENC = "api_key_enc"
+        private const val KEY_API_KEY_ENC_LEGACY = "api_key_enc"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DELETE_AUDIO = "delete_audio_after_transcribe"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "sohop_llm_api_key_v1"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
-        const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
-        const val DEFAULT_MODEL = "gemini-2.5-flash"
+        private fun providerKeyPref(providerId: String): String = "api_key_enc_$providerId"
+
+        const val DEFAULT_PROVIDER_ID = "opencode-go"
+        const val DEFAULT_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
+        const val DEFAULT_MODEL = "deepseek-v4.1-flash-fast"
 
         val PRESETS = listOf(
             LlmPreset(
-                id = "gemini",
-                name = "Gemini",
-                baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-                defaultModel = "gemini-2.5-flash"
+                id = "opencode-go",
+                name = "OpenCode Go",
+                badge = "Khuyên dùng",
+                subtitle = "DeepSeek Flash cực nhanh",
+                baseUrl = "https://opencode.ai/inference/go/openai/v1",
+                defaultModel = "deepseek-v4.1-flash-fast",
+                models = listOf(
+                    LlmModelOption("deepseek-v4.1-flash-fast", "DeepSeek Flash Fast", "Nhanh nhất · Khuyên dùng"),
+                    LlmModelOption("deepseek-v4.1-flash", "DeepSeek Flash", "Cân bằng chất lượng"),
+                    LlmModelOption("deepseek-v4-pro", "DeepSeek v4 Pro", "Phân tích sâu"),
+                    LlmModelOption("kimi-k3.2-flash", "Kimi K3.2 Flash", "Tóm tắt họp dài tốt"),
+                    LlmModelOption("qwen3.8-flash", "Qwen 3.8 Flash", "Đa ngôn ngữ nhẹ")
+                ),
+                keyPlaceholder = "sk-...",
+                keyHelpText = "Lấy API Key tại opencode.ai/console (gói Go). Tự gửi header phiên.",
+                requiresOpenCodeSession = true
             ),
             LlmPreset(
-                id = "openai",
-                name = "OpenAI",
-                baseUrl = "https://api.openai.com/v1",
-                defaultModel = "gpt-4o-mini"
+                id = "gemini",
+                name = "Google Gemini",
+                badge = "Phổ biến",
+                subtitle = "Ngữ cảnh dài 1M token",
+                baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+                defaultModel = "gemini-2.5-flash",
+                models = listOf(
+                    LlmModelOption("gemini-2.5-flash", "Gemini 2.5 Flash", "Nhanh & miễn phí hạn mức"),
+                    LlmModelOption("gemini-2.5-pro", "Gemini 2.5 Pro", "Văn phong sắc nét nhất"),
+                    LlmModelOption("gemini-2.5-flash-lite", "Gemini 2.5 Lite", "Rất tiết kiệm")
+                ),
+                keyPlaceholder = "AIza...",
+                keyHelpText = "Lấy API Key miễn phí tại aistudio.google.com/apikey."
             ),
             LlmPreset(
                 id = "deepseek",
                 name = "DeepSeek",
+                badge = "Giá rẻ",
+                subtitle = "Gọi thẳng API gốc",
                 baseUrl = "https://api.deepseek.com/v1",
-                defaultModel = "deepseek-chat"
+                defaultModel = "deepseek-chat",
+                models = listOf(
+                    LlmModelOption("deepseek-chat", "DeepSeek Chat", "Ổn định, chi phí rất thấp"),
+                    LlmModelOption("deepseek-reasoner", "DeepSeek Reasoner", "Suy luận kỹ hơn")
+                ),
+                keyPlaceholder = "sk-...",
+                keyHelpText = "Lấy API Key tại platform.deepseek.com."
+            ),
+            LlmPreset(
+                id = "openai",
+                name = "OpenAI",
+                badge = "Chuẩn",
+                subtitle = "GPT-4.1 Mini & GPT-4o",
+                baseUrl = "https://api.openai.com/v1",
+                defaultModel = "gpt-4.1-mini",
+                models = listOf(
+                    LlmModelOption("gpt-4.1-mini", "GPT-4.1 Mini", "Nhanh, chuẩn tiếng Việt"),
+                    LlmModelOption("gpt-4o-mini", "GPT-4o Mini", "Tiết kiệm chi phí"),
+                    LlmModelOption("gpt-4.1", "GPT-4.1", "Chất lượng cao nhất")
+                ),
+                keyPlaceholder = "sk-proj-...",
+                keyHelpText = "Lấy API Key tại platform.openai.com/api-keys."
             ),
             LlmPreset(
                 id = "openrouter",
                 name = "OpenRouter",
+                badge = "Đa model",
+                subtitle = "1 khóa dùng trăm model",
                 baseUrl = "https://openrouter.ai/api/v1",
-                defaultModel = "google/gemini-2.5-flash"
+                defaultModel = "deepseek/deepseek-chat-v3-0324",
+                models = listOf(
+                    LlmModelOption("deepseek/deepseek-chat-v3-0324", "DeepSeek V3", "Rẻ & mượt"),
+                    LlmModelOption("google/gemini-2.5-flash", "Gemini 2.5 Flash", "Họp dài tốt"),
+                    LlmModelOption("openai/gpt-4.1-mini", "GPT-4.1 Mini", "Ổn định cao")
+                ),
+                keyPlaceholder = "sk-or-v1-...",
+                keyHelpText = "Lấy API Key tại openrouter.ai/keys."
+            ),
+            LlmPreset(
+                id = "groq",
+                name = "Groq",
+                badge = "Siêu tốc",
+                subtitle = "Llama & Qwen tốc độ cao",
+                baseUrl = "https://api.groq.com/openai/v1",
+                defaultModel = "llama-3.3-70b-versatile",
+                models = listOf(
+                    LlmModelOption("llama-3.3-70b-versatile", "Llama 3.3 70B", "Tốc độ phản hồi rất nhanh"),
+                    LlmModelOption("qwen/qwen3-32b", "Qwen 3 32B", "Gọn nhẹ, tiếng Việt tốt")
+                ),
+                keyPlaceholder = "gsk_...",
+                keyHelpText = "Lấy API Key tại console.groq.com/keys."
+            ),
+            LlmPreset(
+                id = "custom",
+                name = "Máy chủ riêng",
+                badge = null,
+                subtitle = "Proxy nội bộ / Ollama",
+                baseUrl = "",
+                defaultModel = "",
+                models = emptyList(),
+                keyPlaceholder = "Để trống nếu máy chủ nội bộ không cần khóa",
+                keyHelpText = "Dành cho quản trị viên nhập LiteLLM, vLLM hoặc Ollama (OpenAI-compatible).",
+                isCustom = true
             )
         )
+
+        fun presetById(id: String): LlmPreset? = PRESETS.find { it.id == id }
+
+        fun friendlyModelLabel(modelId: String): String {
+            for (p in PRESETS) {
+                p.models.find { it.id == modelId }?.let { return it.label }
+            }
+            return modelId.substringAfterLast('/').ifBlank { DEFAULT_MODEL }
+        }
+
+        fun detectProviderId(baseUrl: String): String? {
+            val clean = baseUrl.trim().trimEnd('/').lowercase()
+            if (clean.isEmpty()) return null
+            if (clean.contains("opencode.ai")) return "opencode-go"
+            if (clean.contains("generativelanguage.googleapis.com")) return "gemini"
+            if (clean.contains("api.deepseek.com")) return "deepseek"
+            if (clean.contains("api.openai.com")) return "openai"
+            if (clean.contains("openrouter.ai")) return "openrouter"
+            if (clean.contains("api.groq.com")) return "groq"
+            return "custom"
+        }
     }
 }

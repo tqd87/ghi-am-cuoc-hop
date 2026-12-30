@@ -9,7 +9,8 @@ data class MeetingRewriteInput(
     val meetingDateLabel: String,
     val durationLabel: String,
     val transcriptText: String,
-    val template: RewriteTemplate
+    val template: RewriteTemplate,
+    val meetingId: String = ""
 )
 
 /**

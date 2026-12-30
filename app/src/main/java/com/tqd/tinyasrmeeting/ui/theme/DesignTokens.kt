@@ -4,38 +4,45 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * Design tokens grounded in Qiaomu UI Learn (`swiss-style` + `minimalism`,
- * informed by Cinnabar, Basalt, and Fieldnote references).
+ * Modern Mobile SaaS design tokens grounded in Qiaomu UI Learn
+ * (`Bento Grid`, `Toggle Group`, `Badge/Chip/Pill`, `Tabs`, calm `Minimalism`,
+ * referencing `Approva`, `Loomwork`, `Prism`, and `Capsule`).
  *
- * - Mathematical 8dp spacing grid
- * - Flush-left, ragged-right editorial Vietnamese typography
- * - Warm paper light theme + dark meeting-room theme
- * - Flat surfaces with 1dp hairline borders and zero heavy drop shadows
- * - Single Swiss Crimson accent (#E30613) reserved for recording controls
- * - >=4.5:1 WCAG AA contrast for all text/badge combinations (verified by unit test)
+ * - 8dp spacing grid (12dp bento gutter, 16dp card padding)
+ * - Soft rounded SaaS geometry (16dp cards, 12dp controls, pill badges)
+ * - Indigo primary brand action + Rose crimson reserved for live recording
+ * - Subtle stepped elevation paired with soft slate borders
+ * - >= 4.5:1 WCAG AA contrast for all foreground/background pairs (verified by unit test)
  */
 object DesignTokens {
-    // 8dp architectural spacing grid
     val GridHalf = 4.dp
     val Grid1 = 8.dp
+    val Grid1_5 = 12.dp
     val Grid2 = 16.dp
     val Grid3 = 24.dp
     val Grid4 = 32.dp
     val MinTouchTarget = 48.dp
     val Hairline = 1.dp
 
-    // Crisp Swiss geometry (circles reserved strictly for the recording disc)
-    val RadiusCard = 8.dp
-    val RadiusControl = 6.dp
-    val RadiusChip = 4.dp
+    val RadiusCard = 16.dp
+    val RadiusControl = 12.dp
+    val RadiusChip = 8.dp
+    val RadiusPill = 999.dp
 
-    // Iconic Swiss Red (recording control & live dot)
-    const val SWISS_RED_HEX = 0xFFE30613L
+    val ElevationCard = 1.dp
+    val ElevationDock = 8.dp
+
+    const val BRAND_INDIGO_HEX = 0xFF4F46E5L
+    const val RECORD_ROSE_HEX = 0xFFE11D48L
 
     data class Palette(
         val canvas: Color,
         val surface: Color,
         val surfaceSubtle: Color,
+        val brand: Color,
+        val onBrand: Color,
+        val brandContainer: Color,
+        val brandText: Color,
         val ink: Color,
         val inkSecondary: Color,
         val hairline: Color,
@@ -50,41 +57,49 @@ object DesignTokens {
         val onInk: Color
     )
 
-    // Light Warm Paper (Fieldnote / Swiss Editorial)
+    // Light Slate + Indigo SaaS Workspace
     val Light = Palette(
-        canvas = Color(0xFFFAF9F6),
+        canvas = Color(0xFFF6F7FB),
         surface = Color(0xFFFFFFFF),
-        surfaceSubtle = Color(0xFFF2F0EB),
-        ink = Color(0xFF111111),
-        inkSecondary = Color(0xFF575550),
-        hairline = Color(0xFFE2DFD7),
-        accentRecord = Color(SWISS_RED_HEX),
-        accentText = Color(0xFFB80510), // Darker crimson for guaranteed >= 5.9:1 on paper/tint
-        accentContainer = Color(0xFFFCECEE),
-        successText = Color(0xFF14653F),
-        successContainer = Color(0xFFE8F4EE),
-        warningText = Color(0xFF8C4106),
-        warningContainer = Color(0xFFFBF1E4),
+        surfaceSubtle = Color(0xFFEEF1F7),
+        brand = Color(BRAND_INDIGO_HEX),
+        onBrand = Color(0xFFFFFFFF),
+        brandContainer = Color(0xFFEEF2FF),
+        brandText = Color(0xFF3730A3),
+        ink = Color(0xFF0F172A),
+        inkSecondary = Color(0xFF475569),
+        hairline = Color(0xFFE2E8F0),
+        accentRecord = Color(RECORD_ROSE_HEX),
+        accentText = Color(0xFFBE123C),
+        accentContainer = Color(0xFFFFF1F2),
+        successText = Color(0xFF047857),
+        successContainer = Color(0xFFECFDF5),
+        warningText = Color(0xFF9A3412),
+        warningContainer = Color(0xFFFFFBEB),
         onAccent = Color(0xFFFFFFFF),
         onInk = Color(0xFFFFFFFF)
     )
 
-    // Dark Meeting Room (Basalt / Cinnabar inspired)
+    // Dark Midnight Slate + Indigo SaaS Workspace
     val Dark = Palette(
-        canvas = Color(0xFF111214),
-        surface = Color(0xFF1B1C20),
-        surfaceSubtle = Color(0xFF24262B),
-        ink = Color(0xFFF4F4F5),
-        inkSecondary = Color(0xFFA1A1AA),
-        hairline = Color(0xFF2E3036),
-        accentRecord = Color(SWISS_RED_HEX),
-        accentText = Color(0xFFFF6B73), // Lighter crimson for >= 5.6:1 on dark card
-        accentContainer = Color(0xFF331518),
-        successText = Color(0xFF5FD39B),
-        successContainer = Color(0xFF142A20),
-        warningText = Color(0xFFFBBF58),
-        warningContainer = Color(0xFF2F2312),
+        canvas = Color(0xFF0B0F19),
+        surface = Color(0xFF131A2A),
+        surfaceSubtle = Color(0xFF1C2538),
+        brand = Color(BRAND_INDIGO_HEX),
+        onBrand = Color(0xFFFFFFFF),
+        brandContainer = Color(0xFF1E1B4B),
+        brandText = Color(0xFFA5B4FC),
+        ink = Color(0xFFF8FAFC),
+        inkSecondary = Color(0xFF94A3B8),
+        hairline = Color(0xFF253047),
+        accentRecord = Color(RECORD_ROSE_HEX),
+        accentText = Color(0xFFFDA4AF),
+        accentContainer = Color(0xFF3B101D),
+        successText = Color(0xFF34D399),
+        successContainer = Color(0xFF0B2921),
+        warningText = Color(0xFFFBBF24),
+        warningContainer = Color(0xFF2D210B),
         onAccent = Color(0xFFFFFFFF),
-        onInk = Color(0xFF111214)
+        onInk = Color(0xFF0F172A)
     )
 }

@@ -15,6 +15,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 
@@ -101,6 +102,11 @@ class OpenAiCompatibleRewriter(
         if (settings.apiKey.isNotBlank()) {
             requestBuilder.header("Authorization", "Bearer ${settings.apiKey.trim()}")
         }
+        if (isOpenCodeHost(targetUrl)) {
+            val sessionKey = "ses_sohop_${input.meetingId.ifBlank { "default" }}"
+            requestBuilder.header("x-opencode-session", sessionKey)
+            requestBuilder.header("x-opencode-request", "req_${UUID.randomUUID()}")
+        }
 
         try {
             client.newCall(requestBuilder.build()).execute().use { resp ->
@@ -161,6 +167,10 @@ class OpenAiCompatibleRewriter(
         if (settings.apiKey.isNotBlank()) {
             reqBuilder.header("Authorization", "Bearer ${settings.apiKey.trim()}")
         }
+        if (isOpenCodeHost(targetUrl)) {
+            reqBuilder.header("x-opencode-session", "ses_sohop_healthcheck")
+            reqBuilder.header("x-opencode-request", "req_${UUID.randomUUID()}")
+        }
         runCatching {
             client.newCall(reqBuilder.build()).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
@@ -184,12 +194,16 @@ class OpenAiCompatibleRewriter(
             return if (clean.endsWith("/chat/completions")) clean else "$clean/chat/completions"
         }
 
+        internal fun isOpenCodeHost(url: HttpUrl): Boolean {
+            val host = url.host.lowercase()
+            return host == "opencode.ai" || host.endsWith(".opencode.ai")
+        }
+
         internal fun isPublicHost(url: HttpUrl): Boolean {
             val host = url.host.lowercase()
             if (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "10.0.2.2") {
                 return false
             }
-            if (host.endsWith(".ts.net")) return false
             val parts = host.split('.')
             if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
                 val a = parts[0].toInt()

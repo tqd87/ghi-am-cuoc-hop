@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,16 +21,20 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Summarize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +68,8 @@ import com.tqd.tinyasrmeeting.data.db.MeetingEntity
 import com.tqd.tinyasrmeeting.data.db.MeetingStatus
 import com.tqd.tinyasrmeeting.data.db.RewriteTemplate
 import com.tqd.tinyasrmeeting.data.db.TranscriptSegment
+import com.tqd.tinyasrmeeting.data.llm.ApiSettings
+import com.tqd.tinyasrmeeting.data.llm.ApiSettingsStore
 import com.tqd.tinyasrmeeting.service.RecordingForegroundService
 import com.tqd.tinyasrmeeting.ui.components.MarkdownReader
 import com.tqd.tinyasrmeeting.ui.theme.DesignTokens
@@ -74,8 +80,10 @@ import kotlinx.serialization.json.Json
 fun MeetingDetailScreen(
     meeting: MeetingEntity,
     documents: List<MeetingDocumentEntity>,
+    apiSettings: ApiSettings,
     isRewriting: Boolean,
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
     onUpdateContext: (title: String, participants: String, terms: String) -> Unit,
     onRetranscribe: () -> Unit,
     onRewrite: (RewriteTemplate) -> Unit,
@@ -91,6 +99,11 @@ fun MeetingDetailScreen(
             json.decodeFromString<List<TranscriptSegment>>(meeting.transcriptSegmentsJson)
         }.getOrDefault(emptyList())
     }
+    val activePreset = remember(apiSettings.providerId) {
+        ApiSettingsStore.presetById(apiSettings.providerId) ?: ApiSettingsStore.PRESETS.first()
+    }
+    val hasApiKey = apiSettings.apiKey.isNotBlank() || activePreset.isCustom
+    val modelLabel = remember(apiSettings.model) { ApiSettingsStore.friendlyModelLabel(apiSettings.model) }
 
     var activeTab by remember { mutableIntStateOf(if (documents.any { it.status == DocumentStatus.READY }) 1 else 0) }
     var selectedTemplate by remember { mutableStateOf(RewriteTemplate.MEETING_MINUTES) }
@@ -113,99 +126,119 @@ fun MeetingDetailScreen(
             .statusBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = DesignTokens.Grid1, vertical = DesignTokens.Grid1),
-                verticalAlignment = Alignment.CenterVertically
+            // SaaS Top Header + Segmented Pill Toggle Group
+            Surface(
+                color = palette.surface,
+                shadowElevation = DesignTokens.ElevationCard
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(DesignTokens.MinTouchTarget)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Quay lại",
-                        tint = palette.ink
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = meeting.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = RecordingForegroundService.formatElapsed(meeting.durationMs) +
-                            if (meeting.participants.isNotBlank()) " · ${meeting.participants}" else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = { showEditDialog = true },
-                    modifier = Modifier.size(DesignTokens.MinTouchTarget)
-                ) {
-                    Icon(Icons.Outlined.Edit, contentDescription = "Sửa ngữ cảnh", tint = palette.ink)
-                }
-                if (meeting.status == MeetingStatus.TRANSCRIBED || meeting.status == MeetingStatus.FAILED) {
-                    IconButton(
-                        onClick = onRetranscribe,
-                        modifier = Modifier.size(DesignTokens.MinTouchTarget)
-                    ) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Gỡ băng lại", tint = palette.ink)
-                    }
-                }
-            }
-
-            // Swiss segmented 2-tab switch
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1)
-                    .border(DesignTokens.Hairline, palette.hairline, RoundedCornerShape(DesignTokens.RadiusControl))
-                    .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-            ) {
-                val tabLabels = listOf(
-                    "Gỡ băng gốc",
-                    "Văn bản (${documents.count { it.status == DocumentStatus.READY }})"
-                )
-                tabLabels.forEachIndexed { idx, label ->
-                    val selected = activeTab == idx
-                    Box(
+                Column {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = DesignTokens.MinTouchTarget)
-                            .background(if (selected) palette.ink else palette.surface)
-                            .clickable { activeTab = idx },
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(horizontal = DesignTokens.Grid1, vertical = DesignTokens.Grid1),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) palette.onInk else palette.inkSecondary
-                        )
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.size(DesignTokens.MinTouchTarget)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Quay lại",
+                                tint = palette.ink
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = meeting.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = RecordingForegroundService.formatElapsed(meeting.durationMs) +
+                                    if (meeting.participants.isNotBlank()) " · ${meeting.participants}" else "",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = { showEditDialog = true },
+                            modifier = Modifier.size(DesignTokens.MinTouchTarget)
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Sửa ngữ cảnh", tint = palette.ink)
+                        }
+                        if (meeting.status == MeetingStatus.TRANSCRIBED || meeting.status == MeetingStatus.FAILED) {
+                            IconButton(
+                                onClick = onRetranscribe,
+                                modifier = Modifier.size(DesignTokens.MinTouchTarget)
+                            ) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = "Gỡ băng lại", tint = palette.ink)
+                            }
+                        }
                     }
+
+                    // Qiaomu Toggle Group / Segmented Control inside pill track
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1)
+                            .background(palette.surfaceSubtle, RoundedCornerShape(DesignTokens.RadiusControl))
+                            .padding(4.dp)
+                    ) {
+                        val tabLabels = listOf(
+                            "Gỡ băng gốc",
+                            "Văn bản AI (${documents.count { it.status == DocumentStatus.READY }})"
+                        )
+                        tabLabels.forEachIndexed { idx, label ->
+                            val selected = activeTab == idx
+                            Surface(
+                                color = if (selected) palette.surface else androidx.compose.ui.graphics.Color.Transparent,
+                                shape = RoundedCornerShape(DesignTokens.RadiusChip),
+                                shadowElevation = if (selected) DesignTokens.ElevationCard else 0.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = DesignTokens.MinTouchTarget)
+                                    .clip(RoundedCornerShape(DesignTokens.RadiusChip))
+                                    .clickable { activeTab = idx }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) palette.brandText else palette.inkSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(DesignTokens.GridHalf))
+                    HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
                 }
             }
-            HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
 
             if (activeTab == 0) {
                 TranscriptTabContent(
                     meeting = meeting,
                     segments = segments,
                     selectedTemplate = selectedTemplate,
+                    readyTemplates = docsMap.filterValues { it.status == DocumentStatus.READY }.keys,
+                    hasApiKey = hasApiKey,
+                    modelLabel = modelLabel,
                     isRewriting = isRewriting,
                     onSelectTemplate = { selectedTemplate = it },
                     onCopyRaw = { onCopy(meeting.title, meeting.transcriptText) },
+                    onOpenSettings = onOpenSettings,
                     onRewriteClick = {
-                        activeTab = 1
-                        onRewrite(selectedTemplate)
+                        if (!hasApiKey) {
+                            onOpenSettings()
+                        } else {
+                            activeTab = 1
+                            onRewrite(selectedTemplate)
+                        }
                     },
                     onRetryTranscribe = onRetranscribe,
                     modifier = Modifier.weight(1f)
@@ -216,9 +249,14 @@ fun MeetingDetailScreen(
                     selectedTemplate = selectedTemplate,
                     activeDoc = activeDoc,
                     docsMap = docsMap,
+                    hasApiKey = hasApiKey,
+                    modelLabel = modelLabel,
                     isRewriting = isRewriting,
                     onSelectTemplate = { selectedTemplate = it },
-                    onRewrite = { onRewrite(selectedTemplate) },
+                    onOpenSettings = onOpenSettings,
+                    onRewrite = {
+                        if (!hasApiKey) onOpenSettings() else onRewrite(selectedTemplate)
+                    },
                     onCopy = onCopy,
                     onShareText = onShareText,
                     onExportMarkdown = onExportMarkdown,
@@ -248,9 +286,13 @@ private fun TranscriptTabContent(
     meeting: MeetingEntity,
     segments: List<TranscriptSegment>,
     selectedTemplate: RewriteTemplate,
+    readyTemplates: Set<RewriteTemplate>,
+    hasApiKey: Boolean,
+    modelLabel: String,
     isRewriting: Boolean,
     onSelectTemplate: (RewriteTemplate) -> Unit,
     onCopyRaw: () -> Unit,
+    onOpenSettings: () -> Unit,
     onRewriteClick: () -> Unit,
     onRetryTranscribe: () -> Unit,
     modifier: Modifier = Modifier
@@ -262,7 +304,7 @@ private fun TranscriptTabContent(
                 .weight(1f)
                 .fillMaxWidth(),
             contentPadding = PaddingValues(DesignTokens.Grid2),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)
+            verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
         ) {
             if (meeting.status == MeetingStatus.TRANSCRIBING) {
                 item {
@@ -271,6 +313,7 @@ private fun TranscriptTabContent(
                         color = palette.surface,
                         shape = RoundedCornerShape(DesignTokens.RadiusCard),
                         border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+                        shadowElevation = DesignTokens.ElevationCard,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -283,17 +326,18 @@ private fun TranscriptTabContent(
                                 color = palette.ink
                             )
                             Text(
-                                text = "Đang xử lý bằng tinyasr (vi.tzf, beam=4). Tệp âm thanh luôn ở lại trên máy.",
+                                text = "Đang xử lý bằng tinyasr (vi.tzf, beam=4). Âm thanh luôn ở lại trên điện thoại.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.inkSecondary
                             )
                             LinearProgressIndicator(
                                 progress = { meeting.progress.coerceIn(0.02f, 1f) },
-                                color = palette.ink,
-                                trackColor = palette.surfaceSubtle,
+                                color = palette.brand,
+                                trackColor = palette.brandContainer,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(4.dp)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(DesignTokens.RadiusPill))
                             )
                         }
                     }
@@ -320,7 +364,10 @@ private fun TranscriptTabContent(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.ink
                             )
-                            TextButton(onClick = onRetryTranscribe) {
+                            TextButton(
+                                onClick = onRetryTranscribe,
+                                modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
+                            ) {
                                 Text("Thử gỡ băng lại", color = palette.accentText, fontWeight = FontWeight.SemiBold)
                             }
                         }
@@ -336,98 +383,133 @@ private fun TranscriptTabContent(
                 }
             } else {
                 item {
+                    Surface(
+                        color = palette.surface,
+                        shape = RoundedCornerShape(DesignTokens.RadiusCard),
+                        border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+                        shadowElevation = DesignTokens.ElevationCard,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(DesignTokens.Grid2),
+                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "NỘI DUNG (${meeting.transcriptText.split(Regex("\\s+")).size} từ)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.inkSecondary
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .heightIn(min = DesignTokens.MinTouchTarget)
+                                        .clip(RoundedCornerShape(DesignTokens.RadiusChip))
+                                        .clickable(onClick = onCopyRaw)
+                                        .padding(horizontal = DesignTokens.Grid1_5),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = palette.brandText, modifier = Modifier.size(16.dp))
+                                    Text("Chép gốc", style = MaterialTheme.typography.labelMedium, color = palette.brandText)
+                                }
+                            }
+                            HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
+
+                            if (segments.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)) {
+                                    for (seg in segments) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(palette.surfaceSubtle, RoundedCornerShape(DesignTokens.RadiusChip))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = formatTs(seg.startSec),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                                    color = palette.inkSecondary
+                                                )
+                                            }
+                                            Text(
+                                                text = seg.text,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = palette.ink,
+                                                textAlign = TextAlign.Start,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = meeting.transcriptText,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = palette.ink,
+                                    textAlign = TextAlign.Start
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Elevated Bottom Bento Template Picker + Primary Indigo CTA
+        if (meeting.status == MeetingStatus.TRANSCRIBED && meeting.transcriptText.isNotBlank()) {
+            Surface(
+                color = palette.surface,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                shadowElevation = DesignTokens.ElevationDock,
+                border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                Column(
+                    modifier = Modifier.padding(DesignTokens.Grid2),
+                    verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "NỘI DUNG GỠ BĂNG (${meeting.transcriptText.split(Regex("\\s+")).size} từ)",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "CHỌN MẪU VĂN BẢN",
+                            style = MaterialTheme.typography.labelMedium,
                             color = palette.inkSecondary
                         )
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = DesignTokens.MinTouchTarget)
-                                .clip(RoundedCornerShape(DesignTokens.RadiusChip))
-                                .clickable(onClick = onCopyRaw)
-                                .padding(horizontal = DesignTokens.Grid2),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = palette.ink, modifier = Modifier.size(16.dp))
-                            Text("Chép gốc", style = MaterialTheme.typography.labelMedium, color = palette.ink)
-                        }
-                    }
-                }
-
-                if (segments.isNotEmpty()) {
-                    items(segments) { seg ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Text(
-                                text = formatTs(seg.startSec),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                color = palette.inkSecondary,
-                                modifier = Modifier
-                                    .width(46.dp)
-                                    .padding(top = 4.dp)
-                            )
-                            Text(
-                                text = seg.text,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = palette.ink,
-                                textAlign = TextAlign.Start,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                } else {
-                    item {
                         Text(
-                            text = meeting.transcriptText,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = palette.ink,
-                            textAlign = TextAlign.Start
+                            text = if (hasApiKey) modelLabel else "Chưa gắn Key",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (hasApiKey) palette.brandText else palette.warningText,
+                            modifier = Modifier
+                                .heightIn(min = 32.dp)
+                                .clickable(onClick = onOpenSettings)
+                                .padding(horizontal = 4.dp)
                         )
                     }
-                }
-            }
-        }
 
-        // Bottom template picker + Cloud rewrite button
-        if (meeting.status == MeetingStatus.TRANSCRIBED && meeting.transcriptText.isNotBlank()) {
-            Surface(
-                color = palette.surface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(DesignTokens.Hairline, palette.hairline)
-                    .navigationBarsPadding()
-            ) {
-                Column(
-                    modifier = Modifier.padding(DesignTokens.Grid2),
-                    verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
-                ) {
-                    Text(
-                        text = "CHỌN MẪU VIẾT LẠI",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.inkSecondary
-                    )
-                    TemplateChipsRow(
+                    TemplateBentoGrid(
                         selected = selectedTemplate,
-                        readyTemplates = emptySet(),
+                        readyTemplates = readyTemplates,
                         onSelect = onSelectTemplate
                     )
-                    Spacer(Modifier.height(DesignTokens.GridHalf))
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = DesignTokens.MinTouchTarget)
                             .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                            .background(palette.ink)
+                            .background(palette.brand)
                             .clickable(enabled = !isRewriting, onClick = onRewriteClick),
                         contentAlignment = Alignment.Center
                     ) {
@@ -436,15 +518,19 @@ private fun TranscriptTabContent(
                             horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
+                                imageVector = if (hasApiKey) Icons.Outlined.AutoAwesome else Icons.Outlined.Key,
                                 contentDescription = null,
-                                tint = palette.onInk,
+                                tint = palette.onBrand,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = if (isRewriting) "Đang viết lại..." else "Viết lại: ${selectedTemplate.label}",
+                                text = when {
+                                    !hasApiKey -> "Gắn API Key để viết lại"
+                                    isRewriting -> "Đang viết lại..."
+                                    else -> "Viết lại · ${selectedTemplate.label}"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
-                                color = palette.onInk
+                                color = palette.onBrand
                             )
                         }
                     }
@@ -460,8 +546,11 @@ private fun DocumentTabContent(
     selectedTemplate: RewriteTemplate,
     activeDoc: MeetingDocumentEntity?,
     docsMap: Map<RewriteTemplate, MeetingDocumentEntity>,
+    hasApiKey: Boolean,
+    modelLabel: String,
     isRewriting: Boolean,
     onSelectTemplate: (RewriteTemplate) -> Unit,
+    onOpenSettings: () -> Unit,
     onRewrite: () -> Unit,
     onCopy: (String, String) -> Unit,
     onShareText: (String, String) -> Unit,
@@ -476,30 +565,28 @@ private fun DocumentTabContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1_5)
         ) {
-            TemplateChipsRow(
+            TemplateBentoGrid(
                 selected = selectedTemplate,
                 readyTemplates = readySet,
                 onSelect = onSelectTemplate
             )
         }
-        HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
 
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(DesignTokens.Grid2),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)
+            contentPadding = PaddingValues(start = DesignTokens.Grid2, end = DesignTokens.Grid2, bottom = DesignTokens.Grid2),
+            verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
         ) {
             if (isRewriting) {
                 item {
                     Surface(
-                        color = palette.surface,
+                        color = palette.brandContainer,
                         shape = RoundedCornerShape(DesignTokens.RadiusCard),
-                        border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+                        border = BorderStroke(DesignTokens.Hairline, palette.brand.copy(alpha = 0.25f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -508,14 +595,14 @@ private fun DocumentTabContent(
                             horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)
                         ) {
                             CircularProgressIndicator(
-                                color = palette.ink,
+                                color = palette.brand,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "Đang viết lại \"${selectedTemplate.label}\" qua Cloud LLM...",
+                                text = "Đang viết \"${selectedTemplate.label}\" bằng $modelLabel...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = palette.ink
+                                color = palette.brandText
                             )
                         }
                     }
@@ -529,11 +616,12 @@ private fun DocumentTabContent(
                             color = palette.surface,
                             shape = RoundedCornerShape(DesignTokens.RadiusCard),
                             border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+                            shadowElevation = DesignTokens.ElevationCard,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(DesignTokens.Grid3),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
                             ) {
                                 Text(
                                     text = selectedTemplate.label,
@@ -545,20 +633,19 @@ private fun DocumentTabContent(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = palette.inkSecondary
                                 )
-                                Spacer(Modifier.height(DesignTokens.Grid1))
                                 Box(
                                     modifier = Modifier
                                         .heightIn(min = DesignTokens.MinTouchTarget)
                                         .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                                        .background(palette.ink)
+                                        .background(palette.brand)
                                         .clickable(enabled = !isRewriting && meeting.transcriptText.isNotBlank(), onClick = onRewrite)
                                         .padding(horizontal = DesignTokens.Grid2),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Tạo văn bản mẫu này",
+                                        text = if (hasApiKey) "Tạo bằng $modelLabel" else "Gắn API Key để tạo",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = palette.onInk
+                                        color = palette.onBrand
                                     )
                                 }
                             }
@@ -575,7 +662,7 @@ private fun DocumentTabContent(
                         ) {
                             Column(
                                 modifier = Modifier.padding(DesignTokens.Grid2),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
                             ) {
                                 Text(
                                     text = "Đang chờ kết nối mạng",
@@ -592,12 +679,12 @@ private fun DocumentTabContent(
                                     modifier = Modifier
                                         .heightIn(min = DesignTokens.MinTouchTarget)
                                         .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                                        .background(palette.ink)
+                                        .background(palette.brand)
                                         .clickable(enabled = !isRewriting, onClick = onRewrite)
                                         .padding(horizontal = DesignTokens.Grid2),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("Thử viết lại ngay", style = MaterialTheme.typography.labelLarge, color = palette.onInk)
+                                    Text("Thử viết lại ngay", style = MaterialTheme.typography.labelLarge, color = palette.onBrand)
                                 }
                             }
                         }
@@ -613,28 +700,42 @@ private fun DocumentTabContent(
                         ) {
                             Column(
                                 modifier = Modifier.padding(DesignTokens.Grid2),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
                             ) {
                                 Text(
-                                    text = "Lỗi gọi Cloud LLM",
+                                    text = "Lỗi gọi AI API",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = palette.accentText
                                 )
                                 Text(
-                                    text = activeDoc.errorMessage ?: "Vui lòng kiểm tra cấu hình API trong Cài đặt.",
+                                    text = activeDoc.errorMessage ?: "Vui lòng kiểm tra lại API Key trong Cài đặt.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = palette.ink
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .heightIn(min = DesignTokens.MinTouchTarget)
-                                        .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                                        .background(palette.ink)
-                                        .clickable(enabled = !isRewriting, onClick = onRewrite)
-                                        .padding(horizontal = DesignTokens.Grid2),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("Thử lại", style = MaterialTheme.typography.labelLarge, color = palette.onInk)
+                                Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = DesignTokens.MinTouchTarget)
+                                            .clip(RoundedCornerShape(DesignTokens.RadiusControl))
+                                            .background(palette.brand)
+                                            .clickable(enabled = !isRewriting, onClick = onRewrite)
+                                            .padding(horizontal = DesignTokens.Grid2),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("Thử lại", style = MaterialTheme.typography.labelLarge, color = palette.onBrand)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = DesignTokens.MinTouchTarget)
+                                            .clip(RoundedCornerShape(DesignTokens.RadiusControl))
+                                            .background(palette.surface)
+                                            .border(DesignTokens.Hairline, palette.hairline, RoundedCornerShape(DesignTokens.RadiusControl))
+                                            .clickable(onClick = onOpenSettings)
+                                            .padding(horizontal = DesignTokens.Grid2),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("Mở Cài đặt", style = MaterialTheme.typography.labelLarge, color = palette.ink)
+                                    }
                                 }
                             }
                         }
@@ -646,11 +747,12 @@ private fun DocumentTabContent(
                             color = palette.surface,
                             shape = RoundedCornerShape(DesignTokens.RadiusCard),
                             border = BorderStroke(DesignTokens.Hairline, palette.hairline),
+                            shadowElevation = DesignTokens.ElevationCard,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(DesignTokens.Grid2),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid2)
+                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1_5)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -658,15 +760,19 @@ private fun DocumentTabContent(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "MẪU: ${selectedTemplate.label.uppercase()} · ${activeDoc.modelUsed}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = "${selectedTemplate.label} · ${ApiSettingsStore.friendlyModelLabel(activeDoc.modelUsed)}",
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = palette.inkSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    TextButton(onClick = onRewrite, enabled = !isRewriting) {
-                                        Text("Viết lại", color = palette.ink, style = MaterialTheme.typography.labelMedium)
+                                    TextButton(
+                                        onClick = onRewrite,
+                                        enabled = !isRewriting,
+                                        modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
+                                    ) {
+                                        Text("Tạo lại", color = palette.brandText, style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
                                 HorizontalDivider(thickness = DesignTokens.Hairline, color = palette.hairline)
@@ -681,15 +787,17 @@ private fun DocumentTabContent(
         if (activeDoc != null && activeDoc.status == DocumentStatus.READY) {
             Surface(
                 color = palette.surface,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                shadowElevation = DesignTokens.ElevationDock,
+                border = BorderStroke(DesignTokens.Hairline, palette.hairline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(DesignTokens.Hairline, palette.hairline)
                     .navigationBarsPadding()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1),
+                        .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1_5),
                     horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -713,10 +821,10 @@ private fun DocumentTabContent(
                     )
                     Box(
                         modifier = Modifier
-                            .weight(1.1f)
+                            .weight(1.25f)
                             .heightIn(min = DesignTokens.MinTouchTarget)
                             .clip(RoundedCornerShape(DesignTokens.RadiusControl))
-                            .background(palette.ink)
+                            .background(palette.brand)
                             .clickable {
                                 onExportDocx(meeting.title, selectedTemplate.fileSuffix, activeDoc.contentMarkdown)
                             },
@@ -725,7 +833,7 @@ private fun DocumentTabContent(
                         Text(
                             text = "Xuất .docx",
                             style = MaterialTheme.typography.labelLarge,
-                            color = palette.onInk
+                            color = palette.onBrand
                         )
                     }
                 }
@@ -735,39 +843,84 @@ private fun DocumentTabContent(
 }
 
 @Composable
-private fun TemplateChipsRow(
+private fun TemplateBentoGrid(
     selected: RewriteTemplate,
     readyTemplates: Set<RewriteTemplate>,
     onSelect: (RewriteTemplate) -> Unit
 ) {
-    val palette = SoHopTheme.palette
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
-    ) {
-        for (tpl in RewriteTemplate.entries) {
-            val isSelected = tpl == selected
-            val hasDoc = readyTemplates.contains(tpl)
-            Box(
-                modifier = Modifier
-                    .heightIn(min = DesignTokens.MinTouchTarget)
-                    .clip(RoundedCornerShape(DesignTokens.RadiusChip))
-                    .background(if (isSelected) palette.ink else palette.surfaceSubtle)
-                    .border(
-                        DesignTokens.Hairline,
-                        if (isSelected) palette.ink else palette.hairline,
-                        RoundedCornerShape(DesignTokens.RadiusChip)
-                    )
-                    .clickable { onSelect(tpl) }
-                    .padding(horizontal = DesignTokens.Grid2, vertical = DesignTokens.Grid1),
-                contentAlignment = Alignment.Center
+    val rows = RewriteTemplate.entries.chunked(2)
+    Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)) {
+        for (row in rows) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
             ) {
-                Text(
-                    text = if (hasDoc) "${tpl.shortLabel} ✓" else tpl.shortLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) palette.onInk else palette.ink
+                for (tpl in row) {
+                    TemplateBentoTile(
+                        template = tpl,
+                        isSelected = tpl == selected,
+                        isReady = readyTemplates.contains(tpl),
+                        onClick = { onSelect(tpl) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TemplateBentoTile(
+    template: RewriteTemplate,
+    isSelected: Boolean,
+    isReady: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = SoHopTheme.palette
+    val icon: ImageVector = when (template) {
+        RewriteTemplate.MEETING_MINUTES -> Icons.Outlined.Description
+        RewriteTemplate.EXECUTIVE_SUMMARY -> Icons.Outlined.Summarize
+        RewriteTemplate.ACTION_ITEMS -> Icons.Outlined.Checklist
+        RewriteTemplate.QUICK_REPORT -> Icons.Outlined.Bolt
+    }
+    Surface(
+        color = if (isSelected) palette.brandContainer else palette.surface,
+        shape = RoundedCornerShape(DesignTokens.RadiusControl),
+        border = BorderStroke(
+            if (isSelected) 1.5.dp else DesignTokens.Hairline,
+            if (isSelected) palette.brand else palette.hairline
+        ),
+        modifier = modifier
+            .heightIn(min = DesignTokens.MinTouchTarget)
+            .clip(RoundedCornerShape(DesignTokens.RadiusControl))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = DesignTokens.Grid1_5, vertical = DesignTokens.Grid1),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Grid1)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isSelected) palette.brandText else palette.inkSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = template.shortLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (isSelected) palette.brandText else palette.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (isReady) {
+                Icon(
+                    imageVector = Icons.Outlined.CheckCircle,
+                    contentDescription = "Đã tạo",
+                    tint = palette.successText,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
@@ -777,7 +930,7 @@ private fun TemplateChipsRow(
 @Composable
 private fun ExportActionButton(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -825,6 +978,7 @@ private fun EditContextDialog(
                     onValueChange = { title = it },
                     label = { Text("Tiêu đề") },
                     singleLine = true,
+                    shape = RoundedCornerShape(DesignTokens.RadiusControl),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -832,6 +986,7 @@ private fun EditContextDialog(
                     onValueChange = { participants = it },
                     label = { Text("Người tham dự") },
                     singleLine = true,
+                    shape = RoundedCornerShape(DesignTokens.RadiusControl),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -839,17 +994,24 @@ private fun EditContextDialog(
                     onValueChange = { terms = it },
                     label = { Text("Thuật ngữ riêng") },
                     singleLine = true,
+                    shape = RoundedCornerShape(DesignTokens.RadiusControl),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(title.trim(), participants.trim(), terms.trim()) }) {
-                Text("Lưu", color = palette.ink, fontWeight = FontWeight.SemiBold)
+            TextButton(
+                onClick = { onSave(title.trim(), participants.trim(), terms.trim()) },
+                modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
+            ) {
+                Text("Lưu", color = palette.brandText, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = DesignTokens.MinTouchTarget)
+            ) {
                 Text("Hủy", color = palette.inkSecondary)
             }
         }
